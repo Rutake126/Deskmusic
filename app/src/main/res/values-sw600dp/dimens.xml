@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 平板覆盖值：smallestScreenWidthDp >= 600 时生效 -->
+
+    <!-- 平板上播放器封面更大 -->
+    <dimen name="player_album_art_size">400dp</dimen>
+
+    <!-- 平板上 MiniPlayer 高度增加 -->
+    <dimen name="bottom_player_height">72dp</dimen>
+
+    <!-- 平板上歌曲列表与 MiniPlayer 小封面同步增加 -->
+    <dimen name="compact_album_art_size">54dp</dimen>
+
+    <!-- 平板上列表项高度增加 -->
+    <dimen name="track_item_height">72dp</dimen>
+
+    <!-- 平板上标题文本更大 -->
+    <dimen name="text_title">18sp</dimen>
+
+    <!-- 平板上副标题文本更大 -->
+    <dimen name="text_subtitle">16sp</dimen>
+</resources>

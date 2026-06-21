@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 启动屏背景：纯黑，猫猫头像资源本身不再叠加白色应用图标底。 -->
+    <color name="splash_background">#FF000000</color>
+    <color name="window_background">#FF121212</color>
+
+    <!-- ===== 胶片唱片机风格调色板（参考 turntable-style 指南 §2.2） ===== -->
+
+    <!-- 黑胶唱片 -->
+    <color name="vinyl_black">#FF1A1A1A</color>
+    <color name="vinyl_groove">#FF2C2C2C</color>
+    <color name="vinyl_center_hole">#FF0A0A0A</color>
+
+    <!-- 金属质感（转盘外圈 / 唱针金属） -->
+    <color name="metal_light">#FFD4B896</color>
+    <color name="metal_mid">#FF8B6F47</color>
+    <color name="metal_dark">#FFB8A070</color>
+
+    <!-- 背光琥珀 -->
+    <color name="amber_glow">#FFFF9F1C</color>
+    <color name="amber_glow_soft">#FFFFBF69</color>
+    <color name="amber_glow_pale">#FFFFF3B0</color>
+
+    <!-- 唱针臂 -->
+    <color name="tonearm_metal">#FF94A3B8</color>
+    <color name="tonearm_head">#FF64748B</color>
+
+    <!-- 播放器背景（木质暖色渐变）与文本 -->
+    <color name="player_bg_top">#FF2E1A0A</color>
+    <color name="player_bg_bottom">#FF0B0705</color>
+    <color name="player_text_primary">#FFFFF3B0</color>
+    <color name="player_text_secondary">#FFD4B896</color>
+    <color name="player_surface_translucent">#1FFFFFFF</color>
+</resources>

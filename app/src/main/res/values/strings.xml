@@ -1,0 +1,269 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- App -->
+    <string name="app_name">Deckmusic</string>
+
+    <!-- 通用 -->
+    <string name="action_retry_permission">重新授权</string>
+    <string name="action_open_settings">前往设置</string>
+    <string name="action_confirm">确定</string>
+    <string name="action_cancel">取消</string>
+    <string name="action_save">保存</string>
+
+    <!-- 底部导航 -->
+    <string name="nav_library">音乐库</string>
+    <string name="nav_now_playing">播放中</string>
+    <string name="nav_settings">设置</string>
+
+    <!-- 音乐库：搜索 -->
+    <string name="search_placeholder">搜索歌曲、艺术家…</string>
+
+    <!-- 音乐库：分类 -->
+    <string name="library_section_songs">歌曲</string>
+    <string name="library_section_folders">文件夹</string>
+    <string name="library_section_artists">艺术家</string>
+    <string name="library_section_albums">专辑</string>
+
+    <!-- 音乐库：权限 / 空态 -->
+    <string name="permission_audio_required_title">需要音频读取权限</string>
+    <string name="permission_audio_required_message">Deckmusic 需要读取本地音频的权限才能扫描你的音乐库，请授予权限以继续。</string>
+    <string name="empty_no_local_music">未发现本地音乐</string>
+
+    <!-- MiniPlayer -->
+    <string name="mini_player_idle_title">未在播放</string>
+    <string name="mini_player_idle_subtitle">请点击下方歌曲开始</string>
+    <string name="cd_play">播放</string>
+    <string name="cd_pause">暂停</string>
+    <string name="cd_next">下一曲</string>
+    <string name="cd_previous">上一曲</string>
+    <string name="cd_album_art">专辑封面</string>
+    <string name="cd_favorite_toggle">切换收藏</string>
+    <string name="cd_delete">删除</string>
+    <string name="song_more_actions">更多操作</string>
+    <string name="action_rename_song">重命名</string>
+    <string name="rename_song_title_label">歌名</string>
+    <string name="rename_song_artist_label">歌手</string>
+    <string name="action_share_song">分享</string>
+    <string name="delete_song_confirm">从当前列表移除“%1$s”？</string>
+    <string name="delete_source_file_option">同时删除本地源文件</string>
+    <string name="delete_source_file_note">不勾选时仅从 Deckmusic 音乐库隐藏；下次进入仍不会显示。</string>
+    <string name="cd_now_playing">正在播放</string>
+    <string name="cd_expand_player">展开播放器</string>
+    <string name="cd_collapse_player">收起播放器</string>
+
+    <!-- PlayerScreen -->
+    <string name="player_now_playing">正在播放</string>
+    <string name="player_collapse">收起</string>
+    <string name="cd_vu_meter">音量指示表</string>
+    <string name="player_queue_title">歌曲列表</string>
+    <string name="player_queue_count">%1$d 首</string>
+    <string name="player_queue_empty">当前没有可切换的歌曲</string>
+    <string name="player_queue_playing">播放中</string>
+    <string name="player_queue_selected">已选中</string>
+    <string name="player_queue_current">当前播放</string>
+    <string name="player_queue_history">历史播放</string>
+    <string name="player_queue_source">来源</string>
+    <string name="player_style_title">播放器样式</string>
+    <string name="player_cover_style_title">封面样式</string>
+    <string name="player_cover_style_vinyl">仿黑胶</string>
+    <string name="player_cover_style_rounded">圆角矩形</string>
+    <string name="player_visualizer_style_title">音乐可视化</string>
+    <string name="player_visualizer_gradient">粒子波浪</string>
+    <string name="player_visualizer_line_connect">Line Connect</string>
+    <string name="player_add_title">添加</string>
+    <string name="player_add_lyrics_title">添加歌词</string>
+    <string name="player_add_lyrics_match_requirements">推荐使用带时间戳的 LRC 歌词，并确保版本、歌手和歌曲时长一致。</string>
+    <string name="player_paste_lyrics">粘贴歌词</string>
+    <string name="player_paste_lyrics_subtitle">从剪贴板快速导入文本</string>
+    <string name="player_import_lyrics_file">导入歌词文件</string>
+    <string name="player_import_lyrics_file_subtitle">支持 .lrc、.txt、.srt 文件</string>
+    <string name="player_paste_lyrics_title">粘贴歌词</string>
+    <string name="player_paste_lyrics_requirement_detail">为了更好匹配播放进度，请优先粘贴 LRC 格式，如 [01:23.45]歌词。歌词版本应和当前音频一致，开头空白、现场版、剪辑版会导致整体偏移。纯文本也能保存，但只能按固定间隔粗略滚动。</string>
+    <string name="player_paste_lyrics_placeholder">[00:12.34]第一句歌词&#10;[00:18.20]第二句歌词</string>
+    <string name="player_action_cover">封面</string>
+    <string name="player_lyric_credit_theme">本地音乐播放</string>
+    <string name="player_lyric_credit_words">词：%1$s</string>
+    <string name="player_lyric_credit_music">曲：%1$s</string>
+    <string name="player_lyric_credit_arranger">编曲：Deckmusic</string>
+    <string name="player_lyric_credit_vocal">演唱：%1$s</string>
+    <string name="player_no_lyrics">暂无歌词</string>
+    <string name="player_search_lyrics_prompt">是否立即搜索歌词？</string>
+    <string name="player_search_lyrics_now">立即搜索歌词</string>
+    <string name="player_lyrics_searching">正在搜索歌词…</string>
+    <string name="player_lyrics_search_failed">未找到匹配歌词</string>
+    <string name="player_lyrics_choose_version">选择歌词版本</string>
+    <string name="player_lyrics_choose_version_subtitle">请选择一个最匹配的版本，Deckmusic 会缓存你的选择。</string>
+    <string name="player_lyrics_type_synced">逐行同步</string>
+    <string name="player_lyrics_type_plain">纯文本</string>
+    <string name="player_lyrics_unknown_title">未知歌名</string>
+    <string name="player_lyrics_unknown_artist">未知歌手</string>
+
+    <!-- 视觉化样式标签 -->
+    <string name="visualizer_spectrum">频谱</string>
+    <string name="visualizer_waveform">波形</string>
+    <string name="visualizer_aperture">光圈</string>
+
+    <!-- 播放模式 -->
+    <string name="play_mode_loop">循环播放</string>
+    <string name="play_mode_single">单曲循环</string>
+    <string name="play_mode_shuffle">随机播放</string>
+
+    <!-- 睡眠定时 -->
+    <string name="sleep_timer_title">睡眠定时</string>
+    <string name="sleep_timer_1_min">1 分钟</string>
+    <string name="sleep_timer_15_min">15 分钟</string>
+    <string name="sleep_timer_30_min">30 分钟</string>
+    <string name="sleep_timer_60_min">60 分钟</string>
+
+    <!-- 音量 -->
+    <string name="volume_label">音量</string>
+
+    <!-- 设置 -->
+    <string name="settings_title">设置</string>
+    <string name="settings_home_group_general">通用设置</string>
+    <string name="settings_home_group_personalization">个性化</string>
+    <string name="settings_home_group_advanced_about">高级与关于</string>
+    <string name="settings_section_playback">播放</string>
+    <string name="settings_section_library">音乐库</string>
+    <string name="settings_section_app">应用</string>
+    <string name="settings_high_quality_title">高音质优先</string>
+    <string name="settings_high_quality_subtitle">播放本地文件时优先保留原始音质</string>
+    <string name="settings_resume_title">启动时恢复播放</string>
+    <string name="settings_resume_subtitle">下次打开应用时回到上次的播放状态</string>
+    <string name="settings_auto_scan_title">自动扫描本地音乐</string>
+    <string name="settings_auto_scan_subtitle">媒体库变化后自动刷新歌曲列表</string>
+    <string name="settings_song_scan_title">歌曲扫描</string>
+    <string name="settings_scan_mode_default_title">默认扫描模式</string>
+    <string name="settings_scan_mode_default_subtitle">扫描常见本地音乐并自动过滤录音文件</string>
+    <string name="settings_scan_mode_default_short">默认</string>
+    <string name="settings_scan_mode_custom_title">自定义扫描模式</string>
+    <string name="settings_scan_mode_custom_subtitle">只扫描已勾选的音频格式</string>
+    <string name="settings_scan_mode_custom_short">自定义</string>
+    <string name="settings_scan_mode_manual_title">添加模式</string>
+    <string name="settings_scan_mode_manual_subtitle">手动选择本地音乐加入 Deckmusic</string>
+    <string name="settings_scan_mode_manual_short">添加</string>
+    <string name="settings_add_local_music">添加本地音乐</string>
+    <string name="settings_notifications_title">播放通知</string>
+    <string name="settings_notifications_subtitle">在通知栏显示播放控制</string>
+    <string name="settings_playback_settings_title">播放设置</string>
+    <string name="settings_about_title">关于 Deckmusic</string>
+    <string name="settings_about_subtitle">版本 0.1.0</string>
+
+    <string name="settings_playback_group">播放设置</string>
+    <string name="settings_playback_menu_subtitle">音质、无缝播放与淡入淡出</string>
+    <string name="settings_scan_menu_subtitle">自动扫描、目录、过滤规则和扫描模式</string>
+    <string name="settings_theme_menu_title">主题</string>
+    <string name="settings_theme_menu_subtitle">主题模式、主色调、锁屏和通知栏样式</string>
+    <string name="settings_monet_menu_title">莫奈取色</string>
+    <string name="settings_monet_menu_subtitle">壁纸动态色、自定义 Seed 和图片取色</string>
+    <string name="settings_api_menu_title">API 管理</string>
+    <string name="settings_api_menu_subtitle">歌词来源、接口开关和版本选择</string>
+    <string name="settings_about_menu_title">关于</string>
+    <string name="settings_about_menu_subtitle">更新、反馈、隐私条款和版本信息</string>
+    <string name="settings_library_scan_group">媒体库与扫描</string>
+    <string name="settings_appearance_group">外观与显示</string>
+    <string name="settings_system_behavior_group">系统与行为</string>
+    <string name="settings_about_support_group">关于与支持</string>
+    <string name="settings_audio_output_title">音频输出</string>
+    <string name="settings_audio_output_subtitle">使用本地文件原始音频输出</string>
+    <string name="settings_gapless_title">无缝播放</string>
+    <string name="settings_gapless_subtitle">消除曲目之间的短暂停顿</string>
+    <string name="settings_crossfade_title">淡入淡出</string>
+    <string name="settings_crossfade_subtitle">设置手动切歌时的音量过渡时长</string>
+    <string name="settings_crossfade_value_seconds">%1$d 秒</string>
+    <string name="settings_crossfade_dialog_title">淡入淡出时长</string>
+    <string name="settings_crossfade_min">0 秒</string>
+    <string name="settings_crossfade_max">12 秒</string>
+    <string name="settings_scan_directories_title">扫描目录配置</string>
+    <string name="settings_scan_directories_subtitle">选择音乐文件夹并排除无关音频</string>
+    <string name="settings_filter_duration_title">按时长过滤</string>
+    <string name="settings_filter_duration_subtitle">自动隐藏小于 60 秒的音频文件</string>
+    <string name="settings_filter_size_title">按大小过滤</string>
+    <string name="settings_filter_size_subtitle">自动隐藏小于 1 MB 的音频文件</string>
+    <string name="settings_scan_mode_title">扫描模式</string>
+    <string name="settings_scan_mode_subtitle">设置扫描深度和元数据解析方式</string>
+    <string name="settings_scan_mode_standard">标准</string>
+    <string name="settings_scan_mode_standard_desc">快速扫描常见音乐文件</string>
+    <string name="settings_scan_mode_deep">深度</string>
+    <string name="settings_scan_mode_deep_desc">更完整地解析专辑、艺术家和封面</string>
+    <string name="settings_scan_mode_metadata">仅元数据</string>
+    <string name="settings_scan_mode_metadata_desc">保守读取标签，减少扫描压力</string>
+    <string name="settings_theme_mode_title">主题模式</string>
+    <string name="settings_theme_mode_subtitle">跟随系统、深色模式或浅色模式</string>
+    <string name="settings_theme_mode_system">跟随系统</string>
+    <string name="settings_theme_mode_system_desc">根据系统深浅色自动切换</string>
+    <string name="settings_theme_mode_dark">深色模式</string>
+    <string name="settings_theme_mode_dark_desc">固定使用黑色背景，适合夜间听歌</string>
+    <string name="settings_theme_mode_light">浅色模式</string>
+    <string name="settings_theme_mode_light_desc">固定使用浅色背景，适合户外强光</string>
+    <string name="settings_dynamic_color_title">莫奈动态取色</string>
+    <string name="settings_dynamic_color_subtitle">Android 12+ 跟随壁纸提取 Material You 配色</string>
+    <string name="settings_dynamic_color_unavailable">当前系统版本不支持动态取色，设置会保留但不生效</string>
+    <string name="settings_monet_source_title">取色来源</string>
+    <string name="settings_monet_source_subtitle">选择关闭、跟随壁纸、自定义 Seed 或图片取色</string>
+    <string name="settings_monet_source_off">关闭</string>
+    <string name="settings_monet_source_off_desc">使用主题页中的固定主色调</string>
+    <string name="settings_monet_source_wallpaper">跟随壁纸</string>
+    <string name="settings_monet_source_wallpaper_desc">Android 12+ 使用系统 Material You 动态色</string>
+    <string name="settings_monet_source_seed">自定义 Seed Color</string>
+    <string name="settings_monet_source_seed_desc">手动提供源颜色生成应用调色板</string>
+    <string name="settings_monet_source_image">图片取色</string>
+    <string name="settings_monet_source_image_desc">从图片中提取代表色作为 Seed Color</string>
+    <string name="settings_monet_seed_title">自定义源颜色</string>
+    <string name="settings_monet_seed_subtitle">选择一个 Seed Color 生成明暗两套配色</string>
+    <string name="settings_monet_image_title">从图片提取颜色</string>
+    <string name="settings_monet_image_subtitle">使用 AndroidX Palette 从图片提取代表色</string>
+    <string name="settings_monet_image_empty">未选择图片</string>
+    <string name="settings_monet_note_title">实现说明</string>
+    <string name="settings_monet_note_supported">壁纸模式使用系统动态色；Seed 和图片模式使用应用内 ColorScheme 生成</string>
+    <string name="settings_monet_note_unsupported">当前系统不支持壁纸动态色，可使用 Seed 或图片取色作为补充</string>
+    <string name="settings_accent_color_title">主色调</string>
+    <string name="settings_accent_color_subtitle">自定义播放器强调色</string>
+    <string name="settings_accent_color_green">绿色</string>
+    <string name="settings_accent_green">绿色</string>
+    <string name="settings_accent_green_desc">活力现代，Deckmusic 默认强调色</string>
+    <string name="settings_accent_blue">深蓝</string>
+    <string name="settings_accent_blue_desc">沉稳专业，适合冷静的听歌氛围</string>
+    <string name="settings_accent_orange">橙色</string>
+    <string name="settings_accent_orange_desc">温暖复古，适合怀旧和民谣感</string>
+    <string name="settings_accent_silver">银灰</string>
+    <string name="settings_accent_silver_desc">极简高冷，降低视觉干扰</string>
+    <string name="settings_accent_purple">紫色</string>
+    <string name="settings_accent_purple_desc">赛博朋克，适合更醒目的视觉风格</string>
+    <string name="settings_lock_screen_title">锁屏显示</string>
+    <string name="settings_lock_screen_subtitle">在锁屏显示专辑封面和播放控件</string>
+    <string name="settings_notification_style_title">状态栏/通知栏风格</string>
+    <string name="settings_notification_style_subtitle">选择通知栏播放组件样式</string>
+    <string name="settings_notification_style_full">完整版</string>
+    <string name="settings_notification_style_full_desc">显示封面、歌曲信息和完整控制按钮</string>
+    <string name="settings_notification_style_compact">精简版</string>
+    <string name="settings_notification_style_compact_desc">减少通知栏占用，仅保留核心播放控制</string>
+    <string name="settings_background_keep_alive_title">后台保活</string>
+    <string name="settings_background_keep_alive_subtitle">查看白名单设置指引，减少后台被清理</string>
+    <string name="settings_sleep_timer_entry_title">睡眠定时器</string>
+    <string name="settings_sleep_timer_entry_subtitle">设置自动暂停播放时间</string>
+    <string name="settings_sleep_timer_off">关闭</string>
+    <string name="settings_history_title">播放历史</string>
+    <string name="settings_history_subtitle">查看最近播放记录，支持清空历史</string>
+    <string name="settings_cache_clear_title">缓存清理</string>
+    <string name="settings_cache_clear_subtitle">清除封面缓存和歌词缓存</string>
+    <string name="settings_cache_clear_value">封面 / 歌词</string>
+    <string name="settings_lyrics_api_group_title">歌词查询 API</string>
+    <string name="settings_lyrics_api_group_subtitle">启用免费的歌词来源，搜索时会合并候选版本</string>
+    <string name="settings_lyrics_provider_lrclib">LRCLIB</string>
+    <string name="settings_lyrics_provider_lrclib_subtitle">免费开源，支持同步歌词和多版本搜索</string>
+    <string name="settings_lyrics_provider_netease_native">网易云匹配</string>
+    <string name="settings_lyrics_provider_netease_native_subtitle">LRCLIB 无结果时，按歌名、歌手和时长匹配网易云歌词</string>
+    <string name="settings_lyrics_provider_qq_native">QQ 音乐匹配</string>
+    <string name="settings_lyrics_provider_qq_native_subtitle">前两个来源无结果时，按歌名和歌手匹配 QQ 音乐歌词</string>
+    <string name="settings_lyrics_version_select_title">歌词版本选择</string>
+    <string name="settings_lyrics_version_select_subtitle">搜索到多个版本时，在播放页弹窗中手动选择</string>
+    <string name="settings_check_update_title">检查更新</string>
+    <string name="settings_check_update_subtitle">检测 Deckmusic 是否有新版本</string>
+    <string name="settings_version_value">0.1.0</string>
+    <string name="settings_feedback_title">问题反馈</string>
+    <string name="settings_feedback_subtitle">提交意见或联系开发者邮箱</string>
+    <string name="settings_privacy_terms_title">隐私协议与条款</string>
+    <string name="settings_privacy_terms_subtitle">查看隐私政策和使用条款</string>
+
+</resources>

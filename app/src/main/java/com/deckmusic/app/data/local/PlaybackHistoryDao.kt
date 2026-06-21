@@ -1,0 +1,14 @@
+package com.deckmusic.app.data.local
+
+import androidx.room.Dao
+import androidx.room.Query
+import androidx.room.Upsert
+
+@Dao
+interface PlaybackHistoryDao {
+    @Query("SELECT songId FROM playback_history ORDER BY playedAt DESC LIMIT :limit")
+    suspend fun getRecentSongIds(limit: Int): List<Long>
+
+    @Upsert
+    suspend fun upsert(entity: PlaybackHistoryEntity)
+}

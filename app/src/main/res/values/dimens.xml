@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 播放器全屏抽屉中的大封面尺寸 -->
+    <dimen name="player_album_art_size">280dp</dimen>
+
+    <!-- 底部 MiniPlayer 容器高度 -->
+    <dimen name="bottom_player_height">64dp</dimen>
+
+    <!-- 歌曲列表与 MiniPlayer 共用的小封面尺寸 -->
+    <dimen name="compact_album_art_size">48dp</dimen>
+
+    <!-- 歌曲列表项高度 -->
+    <dimen name="track_item_height">64dp</dimen>
+
+    <!-- 标题文本字号 -->
+    <dimen name="text_title">16sp</dimen>
+
+    <!-- 副标题（艺术家等次要文本）字号 -->
+    <dimen name="text_subtitle">14sp</dimen>
+
+    <!-- ===== 胶片唱片机风格尺寸 ===== -->
+    <!-- 唱盘整体直径 -->
+    <dimen name="turntable_size">300dp</dimen>
+    <!-- 唱片中心封面标签直径 -->
+    <dimen name="turntable_label_size">112dp</dimen>
+    <!-- 金属外圈描边宽度 -->
+    <dimen name="turntable_metal_ring_stroke">8dp</dimen>
+    <!-- 唱片纹路描边宽度 -->
+    <dimen name="turntable_groove_stroke">1dp</dimen>
+    <!-- 唱针臂画布尺寸 -->
+    <dimen name="tonearm_width">120dp</dimen>
+    <dimen name="tonearm_height">200dp</dimen>
+    <!-- 播放器各分区间距 -->
+    <dimen name="player_section_gap">20dp</dimen>
+    <dimen name="player_edge_padding">20dp</dimen>
+    <!-- 播放/暂停大圆按钮直径 -->
+    <dimen name="player_play_button_size">76dp</dimen>
+    <dimen name="player_play_icon_size">38dp</dimen>
+    <!-- 次级控制按钮（上一曲/下一曲等）尺寸 -->
+    <dimen name="player_control_button_size">52dp</dimen>
+    <!-- 顶栏高度 -->
+    <dimen name="player_top_bar_height">76dp</dimen>
+</resources>
