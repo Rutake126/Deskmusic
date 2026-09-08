@@ -44,4 +44,10 @@ abstract class RepositoryModule {
     abstract fun bindPlaybackSettingsRepository(
         impl: PlaybackSettingsRepositoryImpl,
     ): PlaybackSettingsRepository
+
+    @Binds
+    @Singleton
+    abstract fun bindPlayableStreamCache(
+        impl: com.deckmusic.app.data.playback.MemoryPlayableStreamCache,
+    ): com.deckmusic.app.data.playback.PlayableStreamCache
 }

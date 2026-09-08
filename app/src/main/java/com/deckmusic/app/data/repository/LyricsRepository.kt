@@ -12,6 +12,10 @@ interface LyricsRepository {
 
     suspend fun getCachedLyrics(song: Song): List<LyricLine>?
 
+    suspend fun getLyrics(song: Song): com.deckmusic.app.data.model.Lyrics? =
+        getCachedLyrics(song)?.let { com.deckmusic.app.data.model.Lyrics.fromLines(it) }
+
+
     suspend fun searchLyrics(song: Song): Result<List<LyricsCandidate>>
 
     suspend fun saveSelectedLyrics(song: Song, candidate: LyricsCandidate)
@@ -23,4 +27,26 @@ interface LyricsRepository {
     suspend fun setLyricOffsetMs(song: Song, offsetMs: Long)
 
     fun setProviderEnabled(provider: LyricProvider, enabled: Boolean)
+
+    fun setCustomSourceEnabled(enabled: Boolean)
+
+    fun setCustomSourceUrl(url: String)
+
+    val customSources: StateFlow<List<com.deckmusic.app.data.model.CustomSource>>
+
+    val activeCustomSource: StateFlow<com.deckmusic.app.data.model.CustomSource?>
+
+    fun addOrUpdateCustomSource(source: com.deckmusic.app.data.model.CustomSource)
+
+    fun deleteCustomSource(sourceId: String)
+
+    fun setActiveCustomSource(sourceId: String)
+
+    fun deleteChannel(sourceId: String, channelKey: String)
+
+    fun addChannel(sourceId: String, channel: com.deckmusic.app.data.model.SourceChannel)
+
+    fun toggleChannel(sourceId: String, channelKey: String, isEnabled: Boolean)
+
+    suspend fun clearCache()
 }

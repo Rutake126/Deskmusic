@@ -47,6 +47,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -141,9 +142,17 @@ private fun MiniPlayerContent(
         albumArtUri = albumArtUri,
         fallback = colorScheme.primary,
     )
+    val isSystemDark = colorScheme.background.luminance() <= 0.5f
+    val isCoverBright = coverColor.luminance() > 0.5f
+    val baseSurface = if (isSystemDark) colorScheme.surfaceContainerHigh else colorScheme.surfaceVariant
+    val coverAlpha = if (isSystemDark) {
+        if (isCoverBright) 0.14f else 0.24f
+    } else {
+        0.26f
+    }
     val containerColor = coverColor
-        .copy(alpha = 0.26f)
-        .compositeOver(colorScheme.surfaceVariant)
+        .copy(alpha = coverAlpha)
+        .compositeOver(baseSurface)
     val progressTrackColor = coverColor
         .copy(alpha = 0.42f)
         .compositeOver(containerColor)
@@ -315,7 +324,24 @@ private fun MiniPlayerProgressBar(
 }
 
 @Composable
-private fun rememberCoverAccentColor(
+internal fun rememberMiniPlayerContainerColor(
+    albumArtUri: Uri?,
+    fallback: Color = MaterialTheme.colorScheme.primary,
+): Color {
+    val colorScheme = MaterialTheme.colorScheme
+    val coverColor = rememberCoverAccentColor(
+        albumArtUri = albumArtUri,
+        fallback = fallback,
+    )
+    return remember(coverColor, colorScheme.surfaceVariant) {
+        coverColor
+            .copy(alpha = 0.26f)
+            .compositeOver(colorScheme.surfaceVariant)
+    }
+}
+
+@Composable
+internal fun rememberCoverAccentColor(
     albumArtUri: Uri?,
     fallback: Color,
 ): Color {
@@ -337,20 +363,46 @@ private suspend fun extractCoverAccentColor(
     context: android.content.Context,
     albumArtUri: Uri,
 ): Color? = withContext(Dispatchers.IO) {
-    val bitmap = context.contentResolver.openInputStream(albumArtUri)?.use { input ->
-        BitmapFactory.decodeStream(input)
-    } ?: return@withContext null
-    val palette = Palette.from(bitmap)
-        .resizeBitmapArea(96 * 96)
-        .maximumColorCount(12)
-        .generate()
-    val argb = palette.vibrantSwatch?.rgb
-        ?: palette.mutedSwatch?.rgb
-        ?: palette.dominantSwatch?.rgb
-        ?: palette.darkVibrantSwatch?.rgb
-        ?: palette.darkMutedSwatch?.rgb
-        ?: return@withContext null
-    Color(argb)
+    try {
+        val bitmap = when (albumArtUri.scheme?.lowercase()) {
+            "http", "https" -> {
+                val conn = (java.net.URL(albumArtUri.toString()).openConnection() as java.net.HttpURLConnection).apply {
+                    connectTimeout = 3000
+                    readTimeout = 3000
+                    requestMethod = "GET"
+                    setRequestProperty("User-Agent", "Deckmusic/0.1.0 (Android)")
+                }
+                try {
+                    conn.inputStream.use { input ->
+                        BitmapFactory.decodeStream(input)
+                    }
+                } finally {
+                    conn.disconnect()
+                }
+            }
+            "file" -> {
+                albumArtUri.path?.let { BitmapFactory.decodeFile(it) }
+            }
+            else -> {
+                context.contentResolver.openInputStream(albumArtUri)?.use { input ->
+                    BitmapFactory.decodeStream(input)
+                }
+            }
+        } ?: return@withContext null
+        val palette = androidx.palette.graphics.Palette.from(bitmap)
+            .resizeBitmapArea(96 * 96)
+            .maximumColorCount(12)
+            .generate()
+        val argb = palette.vibrantSwatch?.rgb
+            ?: palette.mutedSwatch?.rgb
+            ?: palette.dominantSwatch?.rgb
+            ?: palette.darkVibrantSwatch?.rgb
+            ?: palette.darkMutedSwatch?.rgb
+            ?: return@withContext null
+        Color(argb)
+    } catch (_: Throwable) {
+        null
+    }
 }
 
 /**

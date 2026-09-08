@@ -1,0 +1,26 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <!-- 音箱外框 (描边，圆角 2.5) -->
+    <path
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="1.8"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M8.5,3 L15.5,3 C17.15,3 18.5,4.35 18.5,6 L18.5,18 C18.5,19.65 17.15,21 15.5,21 L8.5,21 C6.85,21 5.5,19.65 5.5,18 L5.5,6 C5.5,4.35 6.85,3 8.5,3 Z" />
+    <!-- 上高音喇叭单元 (圆心 12, 7.5，小实心圆) -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M12,7.5 m -1.6,0 a 1.6,1.6 0 1,0 3.2,0 a 1.6,1.6 0 1,0 -3.2,0" />
+    <!-- 下低音喇叭单元 (圆心 12, 15.5，大圆描边) -->
+    <path
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="1.6"
+        android:pathData="M12,15.5 m -3.4,0 a 3.4,3.4 0 1,0 6.8,0 a 3.4,3.4 0 1,0 -6.8,0" />
+    <!-- 下低音喇叭中心圆芯 (实心) -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M12,15.5 m -1.1,0 a 1.1,1.1 0 1,0 2.2,0 a 1.1,1.1 0 1,0 -2.2,0" />
+</vector>

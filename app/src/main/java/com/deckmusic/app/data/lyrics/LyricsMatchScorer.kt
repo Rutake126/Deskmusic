@@ -42,7 +42,9 @@ object LyricsMatchScorer {
             durationDiff <= 2_000L -> 25
             durationDiff <= 5_000L -> 15
             durationDiff <= 10_000L -> 8
-            else -> 0
+            durationDiff <= 20_000L -> 0
+            durationDiff <= 40_000L -> -20
+            else -> -40
         }
         return score
     }

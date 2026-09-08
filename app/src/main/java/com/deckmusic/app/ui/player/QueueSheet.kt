@@ -57,6 +57,7 @@ fun QueueSheet(
     queue: List<Song>,
     librarySongs: List<Song>,
     currentSong: Song?,
+    sourceStatuses: Map<Long, com.deckmusic.app.data.playback.SourceStatus> = emptyMap(),
     onDismiss: () -> Unit,
     onSongClick: (List<Song>, Int) -> Unit,
     onRemoveSong: (Long) -> Unit,
@@ -148,9 +149,11 @@ fun QueueSheet(
                             verticalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
                             itemsIndexed(displaySongs, key = { _, song -> song.id }) { index, song ->
+                                val status = sourceStatuses[song.id] ?: com.deckmusic.app.data.playback.SourceStatus.UNKNOWN
                                 QueueSongRow(
                                     song = song,
                                     isCurrent = currentSong?.id == song.id,
+                                    sourceStatus = status,
                                     textColor = sheetText,
                                     secondaryTextColor = sheetSecondaryText,
                                     onClick = { onSongClick(displaySongs, index) },
@@ -219,6 +222,7 @@ private fun QueueSheetHeader(
 private fun QueueSongRow(
     song: Song,
     isCurrent: Boolean,
+    sourceStatus: com.deckmusic.app.data.playback.SourceStatus = com.deckmusic.app.data.playback.SourceStatus.UNKNOWN,
     textColor: Color,
     secondaryTextColor: Color,
     onClick: () -> Unit,
@@ -226,6 +230,22 @@ private fun QueueSongRow(
 ) {
     val rowInteractionSource = remember { MutableInteractionSource() }
     val rowShape = RoundedCornerShape(9.dp)
+    val isUnavailable = sourceStatus == com.deckmusic.app.data.playback.SourceStatus.UNAVAILABLE
+    val isChecking = sourceStatus == com.deckmusic.app.data.playback.SourceStatus.CHECKING
+
+    val titleColor = when {
+        isCurrent -> Color(0xFF4E6354)
+        isUnavailable -> textColor.copy(alpha = 0.40f)
+        else -> textColor
+    }
+
+    val subtitleText = when {
+        isUnavailable -> "${song.artist}  •  暂无可用音源"
+        isChecking -> "${song.artist}  •  检测音源中…"
+        else -> song.artist
+    }
+    val subtitleColor = if (isUnavailable) secondaryTextColor.copy(alpha = 0.40f) else secondaryTextColor
+
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -239,7 +259,7 @@ private fun QueueSongRow(
             .padding(start = 10.dp, end = 6.dp, top = 10.dp, bottom = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        QueueAlbumArtThumbnail(albumArtUri = song.albumArtUri)
+        QueueAlbumArtThumbnail(albumArtUri = song.albumArtUri, isDimmed = isUnavailable)
         Row(
             modifier = Modifier
                 .weight(1f)
@@ -250,15 +270,15 @@ private fun QueueSongRow(
                 Text(
                     text = song.title,
                     style = MaterialTheme.typography.titleSmall,
-                    color = if (isCurrent) Color(0xFF4E6354) else textColor,
+                    color = titleColor,
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
                 Text(
-                    text = song.artist,
+                    text = subtitleText,
                     style = MaterialTheme.typography.bodySmall,
-                    color = secondaryTextColor,
+                    color = subtitleColor,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -278,17 +298,26 @@ private fun QueueSongRow(
 @Composable
 private fun QueueAlbumArtThumbnail(
     albumArtUri: Uri?,
+    isDimmed: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     val size = 52.dp
     val placeholderBg = MaterialTheme.colorScheme.surfaceVariant
     val placeholderFg = MaterialTheme.colorScheme.onSurfaceVariant
     val thumbnailShape = RoundedCornerShape(8.dp)
-    Box(
-        modifier = modifier
+    val boxModifier = if (isDimmed) {
+        modifier
             .size(size)
             .clip(thumbnailShape)
-            .background(placeholderBg),
+            .background(placeholderBg.copy(alpha = 0.5f))
+    } else {
+        modifier
+            .size(size)
+            .clip(thumbnailShape)
+            .background(placeholderBg)
+    }
+    Box(
+        modifier = boxModifier,
         contentAlignment = Alignment.Center,
     ) {
         if (albumArtUri != null) {

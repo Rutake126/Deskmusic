@@ -9,8 +9,9 @@ import androidx.room.RoomDatabase
         ManualAudioEntity::class,
         LyricsCacheEntity::class,
         PlaybackHistoryEntity::class,
+        OnlineSongEntity::class,
     ],
-    version = 3,
+    version = 4,
     exportSchema = false,
 )
 abstract class DeckmusicDatabase : RoomDatabase() {
@@ -18,4 +19,5 @@ abstract class DeckmusicDatabase : RoomDatabase() {
     abstract fun manualAudioDao(): ManualAudioDao
     abstract fun lyricsCacheDao(): LyricsCacheDao
     abstract fun playbackHistoryDao(): PlaybackHistoryDao
+    abstract fun onlineSongDao(): OnlineSongDao
 }

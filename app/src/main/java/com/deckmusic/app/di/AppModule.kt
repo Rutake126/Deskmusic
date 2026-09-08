@@ -10,6 +10,7 @@ import androidx.room.Room
 import com.deckmusic.app.data.local.DeckmusicDatabase
 import com.deckmusic.app.data.local.LyricsCacheDao
 import com.deckmusic.app.data.local.ManualAudioDao
+import com.deckmusic.app.data.local.OnlineSongDao
 import com.deckmusic.app.data.local.PlaybackHistoryDao
 import com.deckmusic.app.data.local.SongOverrideDao
 import dagger.Module
@@ -67,6 +68,16 @@ object AppModule {
 
     @Provides
     @Singleton
+    fun provideAudioManager(@ApplicationContext context: Context): android.media.AudioManager =
+        context.getSystemService(Context.AUDIO_SERVICE) as android.media.AudioManager
+
+    @Provides
+    @Singleton
+    fun provideAudioFocusManager(audioManager: android.media.AudioManager): com.deckmusic.app.service.AudioFocusManager =
+        com.deckmusic.app.service.AudioFocusManager(audioManager)
+
+    @Provides
+    @Singleton
     fun provideDeckmusicDatabase(@ApplicationContext context: Context): DeckmusicDatabase =
         Room.databaseBuilder(
             context,
@@ -91,6 +102,10 @@ object AppModule {
     @Provides
     fun providePlaybackHistoryDao(database: DeckmusicDatabase): PlaybackHistoryDao =
         database.playbackHistoryDao()
+
+    @Provides
+    fun provideOnlineSongDao(database: DeckmusicDatabase): OnlineSongDao =
+        database.onlineSongDao()
 
     @Provides
     @Singleton

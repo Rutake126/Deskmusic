@@ -39,6 +39,8 @@ interface MusicRepository {
 
     suspend fun setSizeFilterEnabled(enabled: Boolean)
 
+    suspend fun setScanDirectory(directoryPath: String?)
+
     suspend fun getFavoriteSongIds(): Set<Long>
 
     suspend fun setFavorite(songId: Long, favorite: Boolean)
@@ -46,6 +48,14 @@ interface MusicRepository {
     suspend fun getRecentSongIds(limit: Int = 50): List<Long>
 
     suspend fun recordPlayback(songId: Long)
+
+    suspend fun recordPlayback(song: Song)
+
+    suspend fun getOnlineSongs(): Map<Long, Song>
+
+    suspend fun saveOnlineSong(song: Song)
+
+    fun observeRecentPlayback(limit: Int = 100): kotlinx.coroutines.flow.Flow<Pair<List<Long>, Map<Long, Song>>>
 
     suspend fun addManualAudioUris(uris: List<Uri>): MusicLibraryOperationResult
 
@@ -63,4 +73,17 @@ interface MusicRepository {
      * 当前只覆盖 Deckmusic 内的显示数据，不改写本地音频文件标签。
      */
     suspend fun updateSongMetadata(songId: Long, title: String, artist: String)
+
+    /**
+     * 重命名歌曲。
+     *
+     * 支持更新歌曲标题、艺术家信息，并在 [renameSourceFile] 为 true 时同步修改本地源文件名称。
+     */
+    suspend fun renameSong(
+        song: Song,
+        title: String,
+        artist: String,
+        renameSourceFile: Boolean = true,
+        customFileName: String? = null,
+    ): MusicLibraryOperationResult
 }

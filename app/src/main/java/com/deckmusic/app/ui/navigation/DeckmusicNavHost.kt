@@ -38,6 +38,7 @@ fun DeckmusicNavHost(
     onLockScreenEnabledChange: (Boolean) -> Unit,
     onNotificationStyleChange: (NotificationBarStyle) -> Unit,
     modifier: Modifier = Modifier,
+    onSettingsSubPageChange: (Boolean) -> Unit = {},
 ) {
     NavHost(
         navController = navController,
@@ -47,6 +48,11 @@ fun DeckmusicNavHost(
         composable(NavRoutes.LIBRARY) {
             LibraryScreen(
                 viewModel = libraryViewModel,
+                playerViewModel = playerViewModel,
+            )
+        }
+        composable(NavRoutes.EXPLORE) {
+            com.deckmusic.app.ui.explore.ExploreScreen(
                 playerViewModel = playerViewModel,
             )
         }
@@ -67,6 +73,7 @@ fun DeckmusicNavHost(
                         }
                     }
                 },
+                onSubPageChange = onSettingsSubPageChange,
             )
         }
     }

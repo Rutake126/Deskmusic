@@ -5,5 +5,6 @@ package com.deckmusic.app.ui.navigation
  */
 object NavRoutes {
     const val LIBRARY = "route_library"
+    const val EXPLORE = "route_explore"
     const val SETTINGS = "route_settings"
 }

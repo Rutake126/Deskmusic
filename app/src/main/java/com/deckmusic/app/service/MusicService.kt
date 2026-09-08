@@ -46,10 +46,11 @@ import kotlinx.coroutines.launch
 @AndroidEntryPoint
 class MusicService : MediaSessionService() {
     @Inject lateinit var playbackSettingsRepository: PlaybackSettingsRepository
+    @Inject lateinit var coordinator: com.deckmusic.app.playback.coordinator.PlaybackCoordinator
+    @Inject lateinit var audioFocusManager: AudioFocusManager
 
     private lateinit var player: ExoPlayer
     private lateinit var session: MediaSession
-    private lateinit var audioFocus: AudioFocusManager
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
     /**
@@ -72,16 +73,85 @@ class MusicService : MediaSessionService() {
             .setUsage(C.USAGE_MEDIA)
             .build()
 
+        val baseHttpDataSourceFactory = androidx.media3.datasource.DefaultHttpDataSource.Factory()
+            .setAllowCrossProtocolRedirects(true)
+            .setConnectTimeoutMs(15000)
+            .setReadTimeoutMs(15000)
+            .setUserAgent("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36")
+
+        val customHeaderHttpFactory = androidx.media3.datasource.DataSource.Factory {
+            val httpDataSource = baseHttpDataSourceFactory.createDataSource()
+            object : androidx.media3.datasource.HttpDataSource by httpDataSource {
+                override fun open(dataSpec: androidx.media3.datasource.DataSpec): Long {
+                    val uriStr = dataSpec.uri.toString().lowercase()
+                    val modifiedSpec = if (uriStr.contains("bili") || uriStr.contains("hdslb") || uriStr.contains("bilivideo")) {
+                        val headers = dataSpec.httpRequestHeaders.toMutableMap()
+                        headers["Referer"] = "https://www.bilibili.com/"
+                        headers["User-Agent"] = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
+                        dataSpec.buildUpon().setHttpRequestHeaders(headers).build()
+                    } else if (uriStr.contains("qq.com")) {
+                        val headers = dataSpec.httpRequestHeaders.toMutableMap()
+                        headers["Referer"] = "https://y.qq.com/"
+                        dataSpec.buildUpon().setHttpRequestHeaders(headers).build()
+                    } else {
+                        dataSpec
+                    }
+                    return httpDataSource.open(modifiedSpec)
+                }
+            }
+        }
+
+        val dataSourceFactory = androidx.media3.datasource.DefaultDataSource.Factory(this, customHeaderHttpFactory)
+        val mediaSourceFactory = androidx.media3.exoplayer.source.DefaultMediaSourceFactory(dataSourceFactory)
+
         // handleAudioFocus = false：我们通过自定义 AudioFocusManager 管理焦点，
         // 让 ExoPlayer 不要再独立请求焦点，避免双重申请与状态分歧。
         player = ExoPlayer.Builder(this)
+            .setMediaSourceFactory(mediaSourceFactory)
             .setAudioAttributes(audioAttributes, /* handleAudioFocus = */ false)
             .build()
             .apply {
                 repeatMode = Player.REPEAT_MODE_ALL
+                addListener(object : Player.Listener {
+                    override fun onMediaItemTransition(mediaItem: androidx.media3.common.MediaItem?, reason: Int) {
+                        logServiceSnapshot("MusicService.onMediaItemTransition(reason=$reason)")
+                    }
+                    override fun onPlaybackStateChanged(playbackState: Int) {
+                        logServiceSnapshot("MusicService.onPlaybackStateChanged(state=$playbackState)")
+                    }
+                    override fun onIsPlayingChanged(isPlaying: Boolean) {
+                        logServiceSnapshot("MusicService.onIsPlayingChanged(isPlaying=$isPlaying)")
+                    }
+                    override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
+                        android.util.Log.e("MusicService", "[PLAY_SYNC_DEBUG] [MusicService.ExoPlayer error]: ${error.errorCodeName}, message: ${error.message}", error)
+                        logServiceSnapshot("MusicService.onPlayerError(${error.errorCodeName})")
+                    }
+                })
             }
 
-        session = MediaSession.Builder(this, player).build()
+        session = MediaSession.Builder(this, player)
+            .setCallback(object : MediaSession.Callback {
+                override fun onPlayerCommandRequest(
+                    session: MediaSession,
+                    controller: MediaSession.ControllerInfo,
+                    playerCommand: Int,
+                ): Int {
+                    when (playerCommand) {
+                        Player.COMMAND_SEEK_TO_PREVIOUS,
+                        Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM -> {
+                            coordinator.handleIntent(com.deckmusic.app.playback.model.PlaybackIntent.Previous)
+                            return androidx.media3.session.SessionResult.RESULT_SUCCESS
+                        }
+                        Player.COMMAND_SEEK_TO_NEXT,
+                        Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM -> {
+                            coordinator.handleIntent(com.deckmusic.app.playback.model.PlaybackIntent.Next)
+                            return androidx.media3.session.SessionResult.RESULT_SUCCESS
+                        }
+                    }
+                    return super.onPlayerCommandRequest(session, controller, playerCommand)
+                }
+            })
+            .build()
 
         ContextCompat.registerReceiver(
             this,
@@ -90,13 +160,58 @@ class MusicService : MediaSessionService() {
             ContextCompat.RECEIVER_NOT_EXPORTED,
         )
 
-        audioFocus = AudioFocusManager(getSystemService(Context.AUDIO_SERVICE) as AudioManager)
-        audioFocus.attach(player)
+        audioFocusManager.attach(player)
         serviceScope.launch {
             playbackSettingsRepository.settings.collect {
-                audioFocus.duckOnTransientLoss = it.duckOnTransientLoss
+                audioFocusManager.duckOnTransientLoss = it.duckOnTransientLoss
             }
         }
+
+        val themeSettingsStore = com.deckmusic.app.ui.theme.ThemeSettingsStore(this)
+        val defaultNotificationProvider = androidx.media3.session.DefaultMediaNotificationProvider.Builder(this).build()
+        val customNotificationProvider = object : androidx.media3.session.MediaNotification.Provider {
+            override fun createNotification(
+                mediaSession: MediaSession,
+                customLayout: com.google.common.collect.ImmutableList<androidx.media3.session.CommandButton>,
+                actionFactory: androidx.media3.session.MediaNotification.ActionFactory,
+                onNotificationChangedCallback: androidx.media3.session.MediaNotification.Provider.Callback,
+            ): androidx.media3.session.MediaNotification {
+                val mediaNotification = defaultNotificationProvider.createNotification(
+                    mediaSession,
+                    customLayout,
+                    actionFactory,
+                    onNotificationChangedCallback,
+                )
+                val notification = mediaNotification.notification
+                val themeSettings = themeSettingsStore.settings.value
+
+                // 1. 锁屏播放控制：根据设置决定锁屏媒体通知可见性
+                notification.visibility = if (themeSettings.lockScreenEnabled) {
+                    androidx.core.app.NotificationCompat.VISIBILITY_PUBLIC
+                } else {
+                    androidx.core.app.NotificationCompat.VISIBILITY_SECRET
+                }
+
+                // 2. 通知栏样式：精简版仅显示中心播放/暂停控件
+                if (themeSettings.notificationStyle == com.deckmusic.app.ui.theme.NotificationBarStyle.COMPACT) {
+                    notification.extras?.putIntArray(
+                        android.app.Notification.EXTRA_COMPACT_ACTIONS,
+                        intArrayOf(1),
+                    )
+                }
+
+                return mediaNotification
+            }
+
+            override fun handleCustomCommand(
+                session: MediaSession,
+                action: String,
+                extras: android.os.Bundle,
+            ): Boolean {
+                return defaultNotificationProvider.handleCustomCommand(session, action, extras)
+            }
+        }
+        setMediaNotificationProvider(customNotificationProvider)
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = session
@@ -104,8 +219,8 @@ class MusicService : MediaSessionService() {
     override fun onDestroy() {
         // 按相反顺序释放资源；任何一步失败都不应阻止其他步骤执行。
         runCatching { unregisterReceiver(noisyReceiver) }
-        if (::audioFocus.isInitialized) {
-            audioFocus.detach()
+        if (::audioFocusManager.isInitialized) {
+            audioFocusManager.detach()
         }
         if (::session.isInitialized) {
             session.release()
@@ -117,8 +232,40 @@ class MusicService : MediaSessionService() {
         super.onDestroy()
     }
 
+    private fun logServiceSnapshot(reason: String) {
+        val p = if (::player.isInitialized) player else null
+        val item = p?.currentMediaItem
+        val metadata = item?.mediaMetadata
+        val sessionItem = if (::session.isInitialized) session.player.currentMediaItem else null
+        val sessionMetadata = sessionItem?.mediaMetadata
+
+        val log = buildString {
+            appendLine("[PLAY_SYNC_SNAPSHOT] [SERVICE]")
+            appendLine("reason=$reason")
+            appendLine("uiCurrentSong=N/A (Service)")
+            appendLine("currentTargetSongId=N/A (Service)")
+            appendLine("generation=N/A (Service)")
+            appendLine()
+            appendLine("player.currentMediaItem=$item")
+            appendLine("player.currentMediaItem.mediaId=${item?.mediaId}")
+            appendLine("player.currentMediaItem.mediaMetadata.title=${metadata?.title}")
+            appendLine("player.currentMediaItem.mediaMetadata.artist=${metadata?.artist}")
+            appendLine("player.currentMediaItemIndex=${p?.currentMediaItemIndex}")
+            appendLine()
+            appendLine("player.playbackState=${p?.playbackState}")
+            appendLine("player.isPlaying=${p?.isPlaying}")
+            appendLine("player.playWhenReady=${p?.playWhenReady}")
+            appendLine()
+            appendLine("mediaSession.player.currentMediaItem=$sessionItem")
+            appendLine("mediaSession.player.currentMediaItem.mediaId=${sessionItem?.mediaId}")
+            appendLine("mediaSession.player.currentMediaItem.mediaMetadata.title=${sessionMetadata?.title}")
+            appendLine("mediaSession.player.currentMediaItem.mediaMetadata.artist=${sessionMetadata?.artist}")
+        }
+        android.util.Log.d(TAG, log)
+        com.deckmusic.app.util.AppLogCollector.append(TAG, log)
+    }
+
     private companion object {
-        @Suppress("unused")
         private const val TAG = "MusicService"
     }
 }

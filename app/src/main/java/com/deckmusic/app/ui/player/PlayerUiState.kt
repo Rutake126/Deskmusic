@@ -16,9 +16,15 @@ sealed interface LyricsUiState {
     data object Idle : LyricsUiState
     data object Empty : LyricsUiState
     data object Loading : LyricsUiState
-    data class Loaded(val lines: List<LyricLine>) : LyricsUiState
+    data class Loaded(
+        val lyrics: com.deckmusic.app.data.model.Lyrics,
+    ) : LyricsUiState {
+        val lines: List<LyricLine> get() = lyrics.lines
+        constructor(lines: List<LyricLine>) : this(com.deckmusic.app.data.model.Lyrics.fromLines(lines))
+    }
     data class Error(val message: String) : LyricsUiState
 }
+
 
 /**
  * 全屏播放器与迷你播放器共用的 UI 状态（Req 13.4）。
@@ -54,4 +60,6 @@ data class PlayerUiState(
     val showLyricCandidateSheet: Boolean = false,
     val queueSheetRequest: Long = 0L,
     val playbackErrorMessage: String? = null,
+    val isSleepTimerActive: Boolean = false,
+    val sourceStatuses: Map<Long, com.deckmusic.app.data.playback.SourceStatus> = emptyMap(),
 )

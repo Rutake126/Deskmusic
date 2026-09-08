@@ -19,6 +19,9 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
+import kotlinx.coroutines.Job
+import com.deckmusic.app.data.source.OnlineMusicService
+
 /**
  * 音乐库页面 ViewModel。
  *
@@ -28,19 +31,18 @@ import kotlinx.coroutines.launch
  *
  * 依赖通过 Hilt 构造器注入（Req 13.8）：
  * - [repo]：[MusicRepository] 提供本地音乐扫描。
- *
- * 播放控制统一由 `PlayerViewModel` 负责，Library 只管理媒体库数据、筛选、
- * 搜索、分组和歌曲元数据修改，避免列表入口与迷你播放器 / 全屏播放器出现
- * 状态不同步。
+ * - [onlineMusicService]：在线音乐搜索与直链解析服务。
  */
 @HiltViewModel
 @OptIn(FlowPreview::class)
 class LibraryViewModel @Inject constructor(
     private val repo: MusicRepository,
+    private val onlineMusicService: OnlineMusicService,
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(LibraryUiState())
     private val searchInput = MutableStateFlow("")
+    private var onlineSearchJob: Job? = null
 
     /** UI 收集的只读状态流（Req 13.1）。 */
     val state: StateFlow<LibraryUiState> = _state.asStateFlow()
@@ -60,12 +62,55 @@ class LibraryViewModel @Inject constructor(
     init {
         viewModelScope.launch {
             searchInput
-                .debounce(250)
+                .debounce(300)
                 .distinctUntilChanged()
                 .collect { query ->
-                    _state.update { it.copy(searchQuery = query.trim()) }
+                    val clean = query.trim()
+                    _state.update { it.copy(searchQuery = clean) }
+                    triggerOnlineSearch(clean)
                 }
         }
+        viewModelScope.launch {
+            repo.observeRecentPlayback().collect { (recentIds, onlineMap) ->
+                _state.update { current ->
+                    current.copy(
+                        recentSongIds = recentIds,
+                        playedOnlineSongs = current.playedOnlineSongs + onlineMap,
+                    )
+                }
+            }
+        }
+    }
+
+    fun triggerOnlineSearch(query: String) {
+        onlineSearchJob?.cancel()
+        if (query.isBlank()) {
+            _state.update { it.copy(onlineSearchResults = emptyList(), isSearchingOnline = false) }
+            return
+        }
+        onlineSearchJob = viewModelScope.launch {
+            _state.update { it.copy(isSearchingOnline = true) }
+            val onlineResults = onlineMusicService.searchOnlineMusic(query)
+            _state.update { it.copy(onlineSearchResults = onlineResults, isSearchingOnline = false) }
+        }
+    }
+
+    fun setOnlineSourceFilter(filter: OnlineSourceFilter) {
+        _state.update { it.copy(onlineSourceFilter = filter) }
+    }
+
+    fun playOnlineSong(song: Song): Song {
+        _state.update { current ->
+            val newRecent = listOf(song.id) + (current.recentSongIds - song.id)
+            current.copy(
+                recentSongIds = newRecent,
+                playedOnlineSongs = current.playedOnlineSongs + (song.id to song),
+            )
+        }
+        viewModelScope.launch {
+            repo.recordPlayback(song)
+        }
+        return song
     }
 
     /**
@@ -103,11 +148,13 @@ class LibraryViewModel @Inject constructor(
             val songs = repo.scanLocalMusic()
             val favorites = repo.getFavoriteSongIds()
             val recent = repo.getRecentSongIds()
+            val onlineSongs = repo.getOnlineSongs()
             _state.update {
                 it.copy(
                     songs = songs,
                     favorites = favorites,
                     recentSongIds = recent,
+                    playedOnlineSongs = it.playedOnlineSongs + onlineSongs,
                     isLoading = false,
                     hasScanned = true,
                     lastScanTimeMs = System.currentTimeMillis(),
@@ -159,11 +206,15 @@ class LibraryViewModel @Inject constructor(
     fun removeSelected(deleteSourceFile: Boolean = false) {
         val ids = _state.value.selectedSongIds
         if (ids.isEmpty()) return
-        val songs = _state.value.songs.filter { it.id in ids }
+        val songs = ids.mapNotNull { id ->
+            _state.value.songs.firstOrNull { it.id == id } ?: _state.value.playedOnlineSongs[id]
+        }
         _state.update { current ->
             current.copy(
                 songs = current.songs.filterNot { it.id in ids },
                 favorites = current.favorites - ids,
+                recentSongIds = current.recentSongIds - ids,
+                playedOnlineSongs = current.playedOnlineSongs - ids,
                 selectedSongIds = emptySet(),
             )
         }
@@ -202,11 +253,15 @@ class LibraryViewModel @Inject constructor(
     }
 
     fun removeSong(songId: Long, deleteSourceFile: Boolean) {
-        val song = _state.value.songs.firstOrNull { it.id == songId } ?: return
+        val song = _state.value.songs.firstOrNull { it.id == songId }
+            ?: _state.value.playedOnlineSongs[songId]
+            ?: return
         _state.update { current ->
             current.copy(
                 songs = current.songs.filterNot { it.id == songId },
                 favorites = current.favorites - songId,
+                recentSongIds = current.recentSongIds - songId,
+                playedOnlineSongs = current.playedOnlineSongs - songId,
             )
         }
         viewModelScope.launch {
@@ -214,10 +269,18 @@ class LibraryViewModel @Inject constructor(
         }
     }
 
-    fun renameSong(songId: Long, title: String, artist: String) {
+    fun renameSong(
+        songId: Long,
+        title: String,
+        artist: String,
+        renameSourceFile: Boolean = true,
+        customFileName: String? = null,
+    ) {
         val cleanTitle = title.trim()
         val cleanArtist = artist.trim().ifEmpty { "未知艺术家" }
         if (cleanTitle.isEmpty()) return
+        val originalSong = _state.value.songs.firstOrNull { it.id == songId } ?: return
+
         _state.update { current ->
             current.copy(
                 songs = current.songs.map { song ->
@@ -230,7 +293,28 @@ class LibraryViewModel @Inject constructor(
             )
         }
         viewModelScope.launch {
-            repo.updateSongMetadata(songId, cleanTitle, cleanArtist)
+            val result = repo.renameSong(originalSong, cleanTitle, cleanArtist, renameSourceFile, customFileName)
+            publishOperationResult(result)
+            if (result.success) {
+                if (result.updatedSong != null) {
+                    val updated = result.updatedSong
+                    _state.update { current ->
+                        current.copy(
+                            songs = current.songs.map { song ->
+                                if (song.id == songId) updated else song
+                            },
+                        )
+                    }
+                }
+            } else {
+                _state.update { current ->
+                    current.copy(
+                        songs = current.songs.map { song ->
+                            if (song.id == songId) originalSong else song
+                        },
+                    )
+                }
+            }
         }
     }
 

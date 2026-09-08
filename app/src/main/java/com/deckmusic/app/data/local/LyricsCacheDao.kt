@@ -17,4 +17,10 @@ interface LyricsCacheDao {
 
     @Upsert
     suspend fun upsert(entity: LyricsCacheEntity)
+
+    @Query("DELETE FROM lyrics_cache WHERE songKey = :songKey")
+    suspend fun delete(songKey: String)
+
+    @Query("DELETE FROM lyrics_cache")
+    suspend fun clearAll()
 }

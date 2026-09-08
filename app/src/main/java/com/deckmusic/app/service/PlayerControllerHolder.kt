@@ -56,7 +56,9 @@ class PlayerControllerHolder @Inject constructor(
     private var future: ListenableFuture<MediaController>? = null
 
     /** Cached connected controller, populated once the future succeeds. */
-    private var controller: MediaController? = null
+    @Volatile
+    var controller: MediaController? = null
+        private set
 
     /** Listeners registered before the controller became available. */
     private val pendingListeners: MutableList<Player.Listener> = mutableListOf()

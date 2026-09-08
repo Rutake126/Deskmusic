@@ -1,5 +1,10 @@
 # Deckmusic
 
+> **致谢与鸣谢**：
+> 本项目的开发离不开开源社区的灵感与技术积累，在此特别致谢以下优秀的开源项目：
+> - [FuoEvolve](https://github.com/feeluown/FuoEvolve)：提供了优秀的在线音源接口契约设计与加解密参考。
+> - [NeriPlayer](https://github.com/cwuom/NeriPlayer)：提供了精致优雅的播放器交互体验与架构设计参考。
+
 Deckmusic 是一款 Android 本地音乐播放器，使用 Kotlin、Jetpack Compose、Media3、Room、DataStore 与 Hilt 构建。它聚焦本地音乐扫描、沉浸式播放、歌词匹配和 Material You 风格的个性化设置。
 
 ## 功能亮点
@@ -19,7 +24,6 @@ Deckmusic 是一款 Android 本地音乐播放器，使用 Kotlin、Jetpack Comp
 - `app/build.gradle.kts`、`build.gradle.kts`、`settings.gradle.kts`、`gradle.properties`：Gradle 构建配置。
 - `gradle/wrapper`、`gradlew`、`gradlew.bat`：Gradle Wrapper。
 - `gradle/libs.versions.toml`：依赖版本目录。
-- `docs/store-showcase.svg`：README 使用的商店风格展示图。
 
 以下内容属于本地环境或构建产物，不应上传：
 
@@ -29,17 +33,21 @@ Deckmusic 是一款 Android 本地音乐播放器，使用 Kotlin、Jetpack Comp
 - `window*.xml`
 - keystore、captures、native build 缓存等本地文件
 
-## 构建
+## 构建与打包
 
-```powershell
-.\gradlew.bat assembleDebug
-```
+- **打包 Release 标准版（推荐，约 3.17 MB）**：
+  ```powershell
+  .\gradlew.bat assembleRelease
+  ```
+  生成的 APK 位于：`app/build/outputs/apk/release/app-release.apk`
 
-生成的 APK 位于：
+- **打包 Debug 调试版（约 22.4 MB）**：
+  ```powershell
+  .\gradlew.bat assembleDebug
+  ```
+  生成的 APK 位于：`app/build/outputs/apk/debug/app-debug.apk`
 
-```text
-app/build/outputs/apk/debug/
-```
+详细打包瘦身原理解析与混淆配置参见文档：[PACKAGING.md](file:///e:/2025/Deskmusic-main/PACKAGING.md)
 
 ## 技术栈
 

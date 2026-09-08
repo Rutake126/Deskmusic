@@ -11,4 +11,9 @@ import dagger.hilt.android.HiltAndroidApp
  * (Activities, ViewModels, Services) hang off of this container.
  */
 @HiltAndroidApp
-class DeckmusicApp : Application()
+class DeckmusicApp : Application() {
+    override fun onCreate() {
+        super.onCreate()
+        com.deckmusic.app.util.AppLogCollector.init(this)
+    }
+}

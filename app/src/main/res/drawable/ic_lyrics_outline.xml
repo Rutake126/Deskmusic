@@ -1,0 +1,24 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <!-- 后层卡片轮廓 (左上角露出，圆角 2.5) -->
+    <path
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="1.8"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M16.5,4 L6.5,4 C5.12,4 4,5.12 4,6.5 L4,16.5" />
+    <!-- 前层主卡片轮廓 (右下角主矩形，圆角 2.5) -->
+    <path
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="1.8"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M9.5,7.5 L18.5,7.5 C19.88,7.5 21,8.62 21,10 L21,19 C21,20.38 19.88,21.5 18.5,21.5 L9.5,21.5 C8.12,21.5 7,20.38 7,19 L7,10 C7,8.62 8.12,7.5 9.5,7.5 Z" />
+    <!-- 内部音符图标 -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M15,10.2 L17.5,10.2 C17.8,10.2 18,10.4 18,10.7 L18,11.8 C18,12.1 17.8,12.3 17.5,12.3 L15.5,12.3 L15.5,16.2 C15.5,17.2 14.6,18 13.5,18 C12.4,18 11.5,17.2 11.5,16.2 C11.5,15.2 12.4,14.4 13.5,14.4 C14.05,14.4 14.55,14.62 14.9,15 L14.9,10.7 C14.9,10.4 15.1,10.2 15,10.2 Z" />
+</vector>

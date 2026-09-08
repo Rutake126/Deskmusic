@@ -15,6 +15,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.foundation.background
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavGraph.Companion.findStartDestination
@@ -85,6 +87,16 @@ fun DeckmusicRoot(
     val visibleSongs by libraryViewModel.visibleSongs.collectAsStateWithLifecycle()
     var hasInitializedFirstSong by rememberSaveable { mutableStateOf(false) }
 
+    val focusManager = LocalFocusManager.current
+    val keyboardController = LocalSoftwareKeyboardController.current
+
+    LaunchedEffect(playerState.isFullPlayerExpanded) {
+        if (playerState.isFullPlayerExpanded) {
+            focusManager.clearFocus(force = true)
+            keyboardController?.hide()
+        }
+    }
+
     LaunchedEffect(visibleSongs, playerState.currentSong) {
         if (!hasInitializedFirstSong && playerState.currentSong == null && visibleSongs.isNotEmpty()) {
             playerViewModel.initializeQueueIfIdle(visibleSongs)
@@ -95,6 +107,9 @@ fun DeckmusicRoot(
     val navController = rememberNavController()
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = backStackEntry?.destination?.route ?: NavRoutes.LIBRARY
+    var isSettingsSubPage by rememberSaveable { mutableStateOf(false) }
+    val showBottomBar = !(currentRoute == NavRoutes.SETTINGS && isSettingsSubPage)
+    val showMiniPlayer = showBottomBar && (!isSettingsSubPage)
 
     val rootBackground = MaterialTheme.colorScheme.background
 
@@ -110,12 +125,15 @@ fun DeckmusicRoot(
                     containerColor = MaterialTheme.colorScheme.background,
                     contentColor = MaterialTheme.colorScheme.onBackground,
                     bottomBar = {
-                        if (currentRoute != NavRoutes.SETTINGS) {
+                        if (showBottomBar) {
                             BottomNavigationBar(
                                 currentRoute = currentRoute,
                                 isFullPlayerExpanded = playerState.isFullPlayerExpanded,
                                 onLibraryClick = {
                                     navController.navigateTopLevel(NavRoutes.LIBRARY)
+                                },
+                                onExploreClick = {
+                                    navController.navigateTopLevel(NavRoutes.EXPLORE)
                                 },
                                 onNowPlayingClick = playerViewModel::expandFullPlayer,
                                 onSettingsClick = {
@@ -142,9 +160,10 @@ fun DeckmusicRoot(
                             onImageSeedColorChange = onImageSeedColorChange,
                             onLockScreenEnabledChange = onLockScreenEnabledChange,
                             onNotificationStyleChange = onNotificationStyleChange,
+                            onSettingsSubPageChange = { isSettingsSubPage = it },
                             modifier = Modifier.fillMaxSize(),
                         )
-                        if (currentRoute != NavRoutes.SETTINGS) {
+                        if (showMiniPlayer) {
                             // MiniPlayer 自带 AnimatedVisibility 处理 isFullPlayerExpanded 互斥可见性。
                             MiniPlayer(
                                 state = playerState,

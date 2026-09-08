@@ -1,0 +1,24 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <!-- 顶部主按键与提梁 -->
+    <path
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="2"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M10,2 L14,2 M12,2 L12,4.8" />
+    <!-- 右上角秒表按键 -->
+    <path
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="2"
+        android:strokeLineCap="round"
+        android:pathData="M18.2,6.2 L19.6,4.8" />
+    <!-- 填充表盘，镂空指针 -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:fillType="evenOdd"
+        android:pathData="M12,4.8 C7.47,4.8 3.8,8.47 3.8,13 C3.8,17.53 7.47,21.2 12,21.2 C16.53,21.2 20.2,17.53 20.2,13 C20.2,8.47 16.53,4.8 12,4.8 Z M11.1,8 C11.1,7.5 11.5,7.1 12,7.1 C12.5,7.1 12.9,7.5 12.9,8 L12.9,12.1 L15.2,12.1 C15.7,12.1 16.1,12.5 16.1,13 C16.1,13.5 15.7,13.9 15.2,13.9 L12,13.9 C11.5,13.9 11.1,13.5 11.1,13 L11.1,8 Z" />
+</vector>

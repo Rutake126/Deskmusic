@@ -1,16 +1,23 @@
 package com.deckmusic.app.data.repository
 
 import android.content.ContentUris
+import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
 import android.database.Cursor
 import android.app.RecoverableSecurityException
 import android.media.MediaMetadataRetriever
+import android.media.MediaScannerConnection
 import android.net.Uri
+import android.provider.DocumentsContract
 import android.provider.OpenableColumns
 import android.provider.MediaStore
 import android.os.Build
 import android.util.Log
+import com.deckmusic.app.util.AudioTagWriter
+import com.deckmusic.app.util.FileNameUtils
+import com.deckmusic.app.util.SongMetadataParser
+import java.io.File
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
@@ -23,6 +30,8 @@ import com.deckmusic.app.data.model.MusicScanSettings
 import com.deckmusic.app.data.model.Song
 import com.deckmusic.app.data.local.ManualAudioDao
 import com.deckmusic.app.data.local.ManualAudioEntity
+import com.deckmusic.app.data.local.OnlineSongDao
+import com.deckmusic.app.data.local.OnlineSongEntity
 import com.deckmusic.app.data.local.PlaybackHistoryDao
 import com.deckmusic.app.data.local.PlaybackHistoryEntity
 import com.deckmusic.app.data.local.SongOverrideDao
@@ -62,6 +71,7 @@ class MusicRepositoryImpl @Inject constructor(
     private val songOverrideDao: SongOverrideDao,
     private val manualAudioDao: ManualAudioDao,
     private val playbackHistoryDao: PlaybackHistoryDao,
+    private val onlineSongDao: OnlineSongDao,
     private val preferences: DataStore<Preferences>,
 ) : MusicRepository {
 
@@ -127,6 +137,19 @@ class MusicRepositoryImpl @Inject constructor(
         updateScanFlag(KEY_SIZE_FILTER_ENABLED, enabled) { copy(sizeFilterEnabled = enabled) }
     }
 
+    override suspend fun setScanDirectory(directoryPath: String?) {
+        withContext(dispatcher) {
+            preferences.edit { prefs ->
+                if (directoryPath.isNullOrBlank()) {
+                    prefs.remove(KEY_SCAN_DIRECTORY)
+                } else {
+                    prefs[KEY_SCAN_DIRECTORY] = directoryPath
+                }
+            }
+            _scanSettings.value = _scanSettings.value.copy(scanDirectory = directoryPath)
+        }
+    }
+
     override suspend fun getFavoriteSongIds(): Set<Long> = withContext(dispatcher) {
         songOverrideDao.getFavoriteSongIds().toSet()
     }
@@ -152,6 +175,80 @@ class MusicRepositoryImpl @Inject constructor(
                     playedAt = System.currentTimeMillis(),
                 ),
             )
+        }
+    }
+
+    override suspend fun recordPlayback(song: Song) {
+        withContext(dispatcher) {
+            playbackHistoryDao.upsert(
+                PlaybackHistoryEntity(
+                    songId = song.id,
+                    playedAt = System.currentTimeMillis(),
+                ),
+            )
+            if (song.id < 0 || song.sourcePath.startsWith("online://")) {
+                saveOnlineSong(song)
+            }
+        }
+    }
+
+    override suspend fun getOnlineSongs(): Map<Long, Song> = withContext(dispatcher) {
+        runCatching {
+            onlineSongDao.getAllOnlineSongs().associate { entity ->
+                entity.songId to Song(
+                    id = entity.songId,
+                    title = entity.title,
+                    artist = entity.artist,
+                    album = entity.album,
+                    durationMs = entity.durationMs,
+                    uri = Uri.parse(entity.uri),
+                    albumArtUri = entity.albumArtUri?.let { Uri.parse(it) },
+                    sourcePath = entity.sourcePath,
+                )
+            }
+        }.getOrDefault(emptyMap())
+    }
+
+    override suspend fun saveOnlineSong(song: Song) {
+        withContext(dispatcher) {
+            runCatching {
+                onlineSongDao.upsert(
+                    OnlineSongEntity(
+                        songId = song.id,
+                        title = song.title,
+                        artist = song.artist,
+                        album = song.album,
+                        durationMs = song.durationMs,
+                        uri = song.uri.toString(),
+                        albumArtUri = song.albumArtUri?.toString(),
+                        sourcePath = song.sourcePath,
+                        savedAt = System.currentTimeMillis(),
+                    ),
+                )
+            }.onFailure { e ->
+                Log.w(TAG, "Failed to save online song ${song.id}: ${e.message}")
+            }
+        }
+    }
+
+    override fun observeRecentPlayback(limit: Int): kotlinx.coroutines.flow.Flow<Pair<List<Long>, Map<Long, Song>>> {
+        return kotlinx.coroutines.flow.combine(
+            playbackHistoryDao.observeRecentSongIds(limit),
+            onlineSongDao.observeAllOnlineSongs(),
+        ) { recentIds, onlineEntities ->
+            val onlineMap = onlineEntities.associate { entity ->
+                entity.songId to Song(
+                    id = entity.songId,
+                    title = entity.title,
+                    artist = entity.artist,
+                    album = entity.album,
+                    durationMs = entity.durationMs,
+                    uri = Uri.parse(entity.uri),
+                    albumArtUri = entity.albumArtUri?.let { Uri.parse(it) },
+                    sourcePath = entity.sourcePath,
+                )
+            }
+            recentIds to onlineMap
         }
     }
 
@@ -200,7 +297,18 @@ class MusicRepositoryImpl @Inject constructor(
         song: Song,
         deleteSourceFile: Boolean,
     ): MusicLibraryOperationResult = withContext(dispatcher) {
+            val isOnline = song.id < 0 || song.sourcePath.startsWith("online://") || song.uri.toString().startsWith("http")
+            if (isOnline) {
+                runCatching {
+                    playbackHistoryDao.deleteBySongId(song.id)
+                    onlineSongDao.delete(song.id)
+                }
+                return@withContext MusicLibraryOperationResult.Success
+            }
             persistHiddenSongId(song.id)
+            runCatching {
+                playbackHistoryDao.deleteBySongId(song.id)
+            }
             if (deleteSourceFile) {
                 try {
                     val deleted = context.contentResolver.delete(song.uri, null, null)
@@ -249,6 +357,249 @@ class MusicRepositoryImpl @Inject constructor(
         }
     }
 
+    override suspend fun renameSong(
+        song: Song,
+        title: String,
+        artist: String,
+        renameSourceFile: Boolean,
+        customFileName: String?,
+    ): MusicLibraryOperationResult = withContext(dispatcher) {
+        val cleanTitle = title.trim()
+        val cleanArtist = artist.trim().ifEmpty { UNKNOWN_ARTIST_LABEL }
+        if (cleanTitle.isEmpty()) {
+            return@withContext MusicLibraryOperationResult(
+                success = false,
+                message = "歌名不能为空",
+            )
+        }
+
+        // 1. 更新数据库展示覆盖
+        val currentOverride = songOverrideDao.get(song.id)
+        songOverrideDao.upsert(
+            (currentOverride ?: SongOverrideEntity(songId = song.id)).copy(
+                titleOverride = cleanTitle,
+                artistOverride = cleanArtist,
+            ),
+        )
+
+        // 2. 无需修改源文件（未勾选或在线音乐）
+        if (!renameSourceFile || song.sourcePath.startsWith("online://") || song.uri.toString().startsWith("http")) {
+            return@withContext MusicLibraryOperationResult(
+                success = true,
+                updatedSong = song.copy(title = cleanTitle, artist = cleanArtist),
+            )
+        }
+
+        // 3. 执行实际源文件重命名
+        renameSourceFileInternal(song, cleanTitle, cleanArtist, customFileName)
+    }
+
+    private suspend fun renameSourceFileInternal(
+        song: Song,
+        cleanTitle: String,
+        cleanArtist: String,
+        customFileName: String?,
+    ): MusicLibraryOperationResult {
+        // A. SAF Document URI (用户通过文件选择器导入的文档)
+        if (DocumentsContract.isDocumentUri(context, song.uri)) {
+            return renameSafDocument(song, cleanTitle, cleanArtist, customFileName)
+        }
+
+        // B. 本地文件系统 / MediaStore
+        return renameFileSystemOrMediaStore(song, cleanTitle, cleanArtist, customFileName)
+    }
+
+    private suspend fun renameSafDocument(
+        song: Song,
+        cleanTitle: String,
+        cleanArtist: String,
+        customFileName: String?,
+    ): MusicLibraryOperationResult {
+        val (originalName, ext) = FileNameUtils.extractFileNameAndExtension(
+            queryDisplayName(song.uri) ?: song.sourcePath,
+        )
+        val targetName = customFileName?.trim().takeIf { !it.isNullOrBlank() }
+            ?: FileNameUtils.computeTargetFileName(originalName, cleanTitle, cleanArtist, ext)
+        val sanitizedTarget = FileNameUtils.sanitizeFileName(targetName)
+        val finalFileName = if (ext.isNotBlank() && !sanitizedTarget.endsWith(".$ext", ignoreCase = true)) {
+            "$sanitizedTarget.$ext"
+        } else {
+            sanitizedTarget
+        }
+
+        return try {
+            val newUri = DocumentsContract.renameDocument(context.contentResolver, song.uri, finalFileName)
+            if (newUri != null) {
+                if (newUri != song.uri) {
+                    manualAudioDao.deleteUri(song.uri.toString())
+                    manualAudioDao.upsertAll(
+                        listOf(ManualAudioEntity(uri = newUri.toString(), addedAt = System.currentTimeMillis())),
+                    )
+                    val newId = manualSongId(newUri)
+                    val currentOverride = songOverrideDao.get(song.id)
+                    if (currentOverride != null) {
+                        songOverrideDao.delete(song.id)
+                        songOverrideDao.upsert(
+                            currentOverride.copy(
+                                songId = newId,
+                                titleOverride = cleanTitle,
+                                artistOverride = cleanArtist,
+                            ),
+                        )
+                    }
+                }
+                MusicLibraryOperationResult(
+                    success = true,
+                    updatedSong = song.copy(
+                        id = if (newUri != song.uri) manualSongId(newUri) else song.id,
+                        title = cleanTitle,
+                        artist = cleanArtist,
+                        uri = newUri,
+                        sourcePath = newUri.toString(),
+                    ),
+                )
+            } else {
+                MusicLibraryOperationResult(
+                    success = false,
+                    message = "SAF 重命名未返回有效文件 URI",
+                )
+            }
+        } catch (e: Exception) {
+            Log.e(TAG, "SAF renameDocument failed: ${e::class.simpleName} ${e.message}", e)
+            MusicLibraryOperationResult(
+                success = false,
+                message = "SAF 重命名源文件失败：${e.message ?: e::class.simpleName}",
+            )
+        }
+    }
+
+    private fun renameFileSystemOrMediaStore(
+        song: Song,
+        cleanTitle: String,
+        cleanArtist: String,
+        customFileName: String?,
+    ): MusicLibraryOperationResult {
+        val (originalName, ext) = FileNameUtils.extractFileNameAndExtension(
+            if (song.sourcePath.isNotBlank()) song.sourcePath else queryDisplayName(song.uri).orEmpty(),
+        )
+        val targetName = customFileName?.trim().takeIf { !it.isNullOrBlank() }
+            ?: FileNameUtils.computeTargetFileName(originalName, cleanTitle, cleanArtist, ext)
+        val sanitizedTarget = FileNameUtils.sanitizeFileName(targetName)
+        val finalFileName = if (ext.isNotBlank() && !sanitizedTarget.endsWith(".$ext", ignoreCase = true)) {
+            "$sanitizedTarget.$ext"
+        } else {
+            sanitizedTarget
+        }
+
+        val oldFile = if (song.sourcePath.startsWith("/")) File(song.sourcePath) else null
+        val parentDir = oldFile?.parentFile
+
+        if (oldFile != null && parentDir != null && oldFile.exists()) {
+            val newFile = File(parentDir, finalFileName)
+            if (oldFile.absolutePath == newFile.absolutePath) {
+                AudioTagWriter.writeTags(
+                    file = oldFile,
+                    title = cleanTitle,
+                    artist = cleanArtist,
+                    album = song.album.takeIf { it.isNotBlank() },
+                )
+                MediaScannerConnection.scanFile(
+                    context,
+                    arrayOf(oldFile.absolutePath),
+                    null,
+                    null,
+                )
+                return MusicLibraryOperationResult(
+                    success = true,
+                    updatedSong = song.copy(title = cleanTitle, artist = cleanArtist),
+                )
+            }
+            if (newFile.exists()) {
+                return MusicLibraryOperationResult(
+                    success = false,
+                    message = "重命名失败：同名文件已存在 (${newFile.name})",
+                )
+            }
+
+            // 优先尝试标准文件重命名
+            val renamed = runCatching { oldFile.renameTo(newFile) }.getOrDefault(false)
+            if (renamed) {
+                // 物理写入音频文件元数据（如 MP3 ID3v2.3/ID3v1）
+                AudioTagWriter.writeTags(
+                    file = newFile,
+                    title = cleanTitle,
+                    artist = cleanArtist,
+                    album = song.album.takeIf { it.isNotBlank() },
+                )
+                // 通知 MediaScanner 刷新
+                MediaScannerConnection.scanFile(
+                    context,
+                    arrayOf(newFile.absolutePath, oldFile.absolutePath),
+                    null,
+                    null,
+                )
+                // 尝试同步更新 MediaStore
+                runCatching {
+                    val values = ContentValues().apply {
+                        put(MediaStore.Audio.Media.DATA, newFile.absolutePath)
+                        put(MediaStore.Audio.Media.DISPLAY_NAME, newFile.name)
+                        put(MediaStore.Audio.Media.TITLE, cleanTitle)
+                        put(MediaStore.Audio.Media.ARTIST, cleanArtist)
+                    }
+                    context.contentResolver.update(song.uri, values, null, null)
+                }
+                return MusicLibraryOperationResult(
+                    success = true,
+                    updatedSong = song.copy(
+                        title = cleanTitle,
+                        artist = cleanArtist,
+                        sourcePath = newFile.absolutePath,
+                    ),
+                )
+            }
+        }
+
+        // 若直接文件重命名受限（例如 Android 10+ 分区存储），尝试通过 MediaStore 更新 DISPLAY_NAME
+        if (song.uri.scheme == "content") {
+            try {
+                val values = ContentValues().apply {
+                    put(MediaStore.Audio.Media.DISPLAY_NAME, finalFileName)
+                    put(MediaStore.Audio.Media.TITLE, cleanTitle)
+                    put(MediaStore.Audio.Media.ARTIST, cleanArtist)
+                }
+                val updatedRows = context.contentResolver.update(song.uri, values, null, null)
+                if (updatedRows > 0) {
+                    val newPath = parentDir?.let { File(it, finalFileName).absolutePath } ?: song.sourcePath
+                    return MusicLibraryOperationResult(
+                        success = true,
+                        updatedSong = song.copy(
+                            title = cleanTitle,
+                            artist = cleanArtist,
+                            sourcePath = newPath,
+                        ),
+                    )
+                }
+            } catch (e: RecoverableSecurityException) {
+                return MusicLibraryOperationResult(
+                    success = false,
+                    message = "修改源文件受限：请开启“所有文件访问权限”。",
+                    recoverableAction = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) e.userAction.actionIntent else null,
+                )
+            } catch (e: Exception) {
+                Log.e(TAG, "MediaStore rename failed: ${e::class.simpleName} ${e.message}", e)
+                return MusicLibraryOperationResult(
+                    success = false,
+                    message = "重命名源文件失败：${e.message ?: e::class.simpleName}",
+                )
+            }
+        }
+
+        return MusicLibraryOperationResult(
+            success = false,
+            message = "修改源文件受限：请在系统设置中开启“所有文件访问权限”。",
+        )
+    }
+
     /**
      * 真正执行 MediaStore 查询并把游标行映射为 [Song]。
      *
@@ -281,10 +632,17 @@ class MusicRepositoryImpl @Inject constructor(
             if (settings.sizeFilterEnabled) {
                 add("${MediaStore.Audio.Media.SIZE} > 0")
             }
+            if (!settings.scanDirectory.isNullOrBlank()) {
+                add("${MediaStore.Audio.Media.DATA} LIKE ?")
+            }
         }
         val selection = selectionParts.joinToString(separator = " AND ")
         val selectionArgs = buildList {
             if (settings.durationFilterEnabled) add(MIN_DURATION_MS.toString())
+            if (!settings.scanDirectory.isNullOrBlank()) {
+                val prefix = settings.scanDirectory.trimEnd('/', '\\')
+                add("$prefix%")
+            }
         }.toTypedArray()
         val sortOrder = "${MediaStore.Audio.Media.TITLE} ASC"
 
@@ -313,18 +671,34 @@ class MusicRepositoryImpl @Inject constructor(
                 val albumId = cursor.getLong(albumIdCol)
                 val rawTitle = cursor.getString(titleCol).orEmpty()
                 val rawArtist = cursor.getString(artistCol).orEmpty()
-                val override = overrides[id]
-                val title = override?.titleOverride?.takeIf { it.isNotBlank() } ?: rawTitle
-                val artist = override?.artistOverride?.takeIf { it.isNotBlank() } ?: normalizeArtist(rawArtist)
                 val album = cursor.getString(albumCol).orEmpty()
                 val durationMs = cursor.getLong(durationCol)
                 val sizeBytes = cursor.getLong(sizeCol)
                 val displayName = cursor.getString(displayNameCol).orEmpty()
                 val mimeType = cursor.getString(mimeTypeCol).orEmpty()
                 val dataPath = cursor.getString(dataCol).orEmpty()
+                val override = overrides[id]
+                val baseRawArtist = normalizeArtist(rawArtist)
+                val (resolvedTitle, resolvedArtist) = if (override?.titleOverride != null || override?.artistOverride != null) {
+                    val t = override.titleOverride?.takeIf { it.isNotBlank() } ?: rawTitle
+                    val a = override.artistOverride?.takeIf { it.isNotBlank() } ?: baseRawArtist
+                    t to a
+                } else if (SongMetadataParser.isUnknownArtist(baseRawArtist)) {
+                    val parsed = SongMetadataParser.parse(
+                        rawTitle = rawTitle,
+                        rawArtist = baseRawArtist,
+                        displayName = displayName.ifBlank { dataPath },
+                    )
+                    parsed.title to parsed.artist
+                } else {
+                    rawTitle to baseRawArtist
+                }
+                val title = resolvedTitle
+                val artist = resolvedArtist
                 val uri = ContentUris.withAppendedId(collection, id)
                 if (!isUsableMusicRow(
                         title = title,
+                        rawTitle = rawTitle,
                         artist = artist,
                         album = album,
                         displayName = displayName,
@@ -377,12 +751,23 @@ class MusicRepositoryImpl @Inject constructor(
         val metadata = MediaMetadataRetriever()
         return runCatching {
             metadata.setDataSource(context, uri)
-            val title = metadata.extractMetadata(MediaMetadataRetriever.METADATA_KEY_TITLE)
+            val extractedTitle = metadata.extractMetadata(MediaMetadataRetriever.METADATA_KEY_TITLE)
                 ?.takeIf { it.isNotBlank() }
                 ?: displayName.substringBeforeLast('.', displayName).ifBlank { "本地音频" }
-            val artist = metadata.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ARTIST)
+            val extractedArtist = metadata.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ARTIST)
                 ?.let(::normalizeArtist)
                 ?: UNKNOWN_ARTIST_LABEL
+            val parsed = if (SongMetadataParser.isUnknownArtist(extractedArtist)) {
+                SongMetadataParser.parse(
+                    rawTitle = extractedTitle,
+                    rawArtist = extractedArtist,
+                    displayName = displayName,
+                )
+            } else {
+                com.deckmusic.app.util.ParsedSongMetadata(title = extractedTitle, artist = extractedArtist)
+            }
+            val title = parsed.title
+            val artist = parsed.artist
             val album = metadata.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ALBUM).orEmpty()
             val durationMs = metadata.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)
                 ?.toLongOrNull()
@@ -449,6 +834,7 @@ class MusicRepositoryImpl @Inject constructor(
             autoScanEnabled = prefs[KEY_AUTO_SCAN_ENABLED] ?: true,
             durationFilterEnabled = prefs[KEY_DURATION_FILTER_ENABLED] ?: true,
             sizeFilterEnabled = prefs[KEY_SIZE_FILTER_ENABLED] ?: true,
+            scanDirectory = prefs[KEY_SCAN_DIRECTORY],
         )
     }
 
@@ -470,6 +856,7 @@ class MusicRepositoryImpl @Inject constructor(
 
     private fun isUsableMusicRow(
         title: String,
+        rawTitle: String = title,
         artist: String,
         album: String,
         displayName: String,
@@ -483,12 +870,55 @@ class MusicRepositoryImpl @Inject constructor(
         if (settings.durationFilterEnabled && durationMs < MIN_DURATION_MS) return false
         if (settings.sizeFilterEnabled && sizeBytes <= 0L) return false
         if (mimeType.isNotBlank() && mimeType !in PLAYABLE_AUDIO_MIME_TYPES) return false
+        if (isExcludedAudio(rawTitle = rawTitle, title = title, displayName = displayName, dataPath = dataPath)) {
+            return false
+        }
         if (settings.mode != MusicScanMode.CUSTOM &&
             looksLikePhoneRecording(title, artist, album, displayName, dataPath)
         ) {
             return false
         }
         return hasReadableAudioPayload(uri)
+    }
+
+    private fun isExcludedAudio(
+        rawTitle: String,
+        title: String,
+        displayName: String,
+        dataPath: String,
+    ): Boolean {
+        val fileBaseName = displayName.substringBeforeLast('.').trim()
+        val pathFileName = dataPath.substringAfterLast('/').trim()
+        val pathBaseName = pathFileName.substringBeforeLast('.').trim()
+        val rawTitleTrimmed = rawTitle.trim()
+        val titleTrimmed = title.trim()
+
+        // 1. 文件名符合 ^\d{8}_\d{6}$ (认为是时间戳命名的录音文件)
+        if (TIMESTAMP_RECORDING_REGEX.matches(fileBaseName) ||
+            TIMESTAMP_RECORDING_REGEX.matches(displayName.trim()) ||
+            TIMESTAMP_RECORDING_REGEX.matches(pathBaseName) ||
+            TIMESTAMP_RECORDING_REGEX.matches(pathFileName) ||
+            TIMESTAMP_RECORDING_REGEX.matches(rawTitleTrimmed) ||
+            TIMESTAMP_RECORDING_REGEX.matches(titleTrimmed)
+        ) {
+            return true
+        }
+
+        // 2. 文件名包含“论文”
+        if (displayName.contains(EXCLUDED_KEYWORD_THESIS, ignoreCase = true) ||
+            pathFileName.contains(EXCLUDED_KEYWORD_THESIS, ignoreCase = true)
+        ) {
+            return true
+        }
+
+        // 3. 音频 Title Metadata 包含“论文”
+        if (rawTitle.contains(EXCLUDED_KEYWORD_THESIS, ignoreCase = true) ||
+            title.contains(EXCLUDED_KEYWORD_THESIS, ignoreCase = true)
+        ) {
+            return true
+        }
+
+        return false
     }
 
     private fun matchesScanSettings(
@@ -544,15 +974,19 @@ class MusicRepositoryImpl @Inject constructor(
         if (col < 0) null else cursor.getString(col)
     }
 
-    private companion object {
+    companion object {
         const val TAG = "MusicRepositoryImpl"
         val KEY_SCAN_MODE = stringPreferencesKey("music_scan_mode")
         val KEY_CUSTOM_FORMATS = stringSetPreferencesKey("music_custom_formats")
         val KEY_AUTO_SCAN_ENABLED = booleanPreferencesKey("music_auto_scan_enabled")
         val KEY_DURATION_FILTER_ENABLED = booleanPreferencesKey("music_duration_filter_enabled")
         val KEY_SIZE_FILTER_ENABLED = booleanPreferencesKey("music_size_filter_enabled")
+        val KEY_SCAN_DIRECTORY = stringPreferencesKey("music_scan_directory")
         const val MIN_DURATION_MS = 60_000L
         const val UNKNOWN_ARTIST_LABEL = "未知艺术家"
+
+        val TIMESTAMP_RECORDING_REGEX = Regex("""^\d{8}_\d{6}$""")
+        const val EXCLUDED_KEYWORD_THESIS = "论文"
 
         val PLAYABLE_AUDIO_MIME_TYPES = setOf(
             "audio/aac",

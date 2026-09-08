@@ -20,4 +20,7 @@ interface SongOverrideDao {
 
     @Upsert
     suspend fun upsert(entity: SongOverrideEntity)
+
+    @Query("DELETE FROM song_overrides WHERE songId = :songId")
+    suspend fun delete(songId: Long)
 }

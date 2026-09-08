@@ -3,6 +3,7 @@ package com.deckmusic.app.ui.player
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -10,6 +11,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.MusicNote
@@ -39,31 +42,43 @@ fun LyricCandidateSheet(
     onDismiss: () -> Unit,
 ) {
     ModalBottomSheet(onDismissRequest = onDismiss) {
-        Column(
+        LazyColumn(
             modifier = Modifier
                 .fillMaxWidth()
-                .navigationBarsPadding()
-                .padding(horizontal = 20.dp, vertical = 8.dp),
+                .navigationBarsPadding(),
+            contentPadding = PaddingValues(
+                start = 20.dp,
+                end = 20.dp,
+                top = 8.dp,
+                bottom = 36.dp,
+            ),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Text(
-                text = stringResource(R.string.player_lyrics_choose_version),
-                style = MaterialTheme.typography.titleLarge,
-                color = MaterialTheme.colorScheme.onSurface,
-                fontWeight = FontWeight.SemiBold,
-            )
-            Text(
-                text = stringResource(R.string.player_lyrics_choose_version_subtitle),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            candidates.forEach { candidate ->
+            item(key = "header_title") {
+                Text(
+                    text = stringResource(R.string.player_lyrics_choose_version),
+                    style = MaterialTheme.typography.titleLarge,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    fontWeight = FontWeight.SemiBold,
+                )
+            }
+            item(key = "header_subtitle") {
+                Text(
+                    text = stringResource(R.string.player_lyrics_choose_version_subtitle),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Spacer(modifier = Modifier.height(2.dp))
+            }
+            items(
+                items = candidates,
+                key = { candidate -> candidate.id.ifBlank { "${candidate.title}_${candidate.artist}_${candidate.provider}" } },
+            ) { candidate ->
                 LyricCandidateRow(
                     candidate = candidate,
                     onClick = { onSelect(candidate) },
                 )
             }
-            Spacer(modifier = Modifier.height(6.dp))
         }
     }
 }
@@ -74,10 +89,15 @@ private fun LyricCandidateRow(
     onClick: () -> Unit,
 ) {
     val colorScheme = MaterialTheme.colorScheme
-    val typeText = stringResource(
-        if (candidate.isSynced) R.string.player_lyrics_type_synced else R.string.player_lyrics_type_plain
-    )
+    val isWord = candidate.isWordSynced || candidate.lines.any { it.hasWordTimings }
+    val typeText = when {
+        isWord -> stringResource(R.string.player_lyrics_type_word_synced)
+        candidate.isSynced -> stringResource(R.string.player_lyrics_type_synced)
+        else -> stringResource(R.string.player_lyrics_type_plain)
+    }
     val durationText = candidate.durationMs?.takeIf { it > 0L }?.let(::formatMmSs)
+
+
     Row(
         modifier = Modifier
             .fillMaxWidth()

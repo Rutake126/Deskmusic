@@ -39,4 +39,18 @@ class MusicScanSettingsViewModel @Inject constructor(
             }
         }
     }
+
+    fun rescan(onDone: () -> Unit = {}) {
+        viewModelScope.launch {
+            repository.scanLocalMusic()
+            onDone()
+        }
+    }
+
+    fun setScanDirectory(path: String?) {
+        viewModelScope.launch {
+            repository.setScanDirectory(path)
+            repository.scanLocalMusic()
+        }
+    }
 }

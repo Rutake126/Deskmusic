@@ -19,6 +19,7 @@
     <string name="search_placeholder">搜索歌曲、艺术家…</string>
 
     <!-- 音乐库：分类 -->
+    <string name="library_section_recent">最近播放</string>
     <string name="library_section_songs">歌曲</string>
     <string name="library_section_folders">文件夹</string>
     <string name="library_section_artists">艺术家</string>
@@ -43,6 +44,8 @@
     <string name="action_rename_song">重命名</string>
     <string name="rename_song_title_label">歌名</string>
     <string name="rename_song_artist_label">歌手</string>
+    <string name="rename_source_file_option">同步修改源文件名称</string>
+    <string name="rename_source_file_label">源文件名</string>
     <string name="action_share_song">分享</string>
     <string name="delete_song_confirm">从当前列表移除“%1$s”？</string>
     <string name="delete_source_file_option">同时删除本地源文件</string>
@@ -94,9 +97,12 @@
     <string name="player_lyrics_choose_version">选择歌词版本</string>
     <string name="player_lyrics_choose_version_subtitle">请选择一个最匹配的版本，Deckmusic 会缓存你的选择。</string>
     <string name="player_lyrics_type_synced">逐行同步</string>
+    <string name="player_lyrics_type_word_synced">逐字高亮</string>
     <string name="player_lyrics_type_plain">纯文本</string>
     <string name="player_lyrics_unknown_title">未知歌名</string>
     <string name="player_lyrics_unknown_artist">未知歌手</string>
+    <string name="player_lyrics_return_to_current">回到正在播放</string>
+
 
     <!-- 视觉化样式标签 -->
     <string name="visualizer_spectrum">频谱</string>
@@ -265,5 +271,58 @@
     <string name="settings_feedback_subtitle">提交意见或联系开发者邮箱</string>
     <string name="settings_privacy_terms_title">隐私协议与条款</string>
     <string name="settings_privacy_terms_subtitle">查看隐私政策和使用条款</string>
+    <string name="settings_system_equalizer_title">系统均衡器</string>
+    <string name="settings_system_equalizer_subtitle">调用系统音效面板与耳机音效</string>
+    <string name="settings_system_equalizer_not_found">系统未找到支持的均衡器应用</string>
+    <string name="settings_scan_select_directory_title">指定扫描目录</string>
+    <string name="settings_scan_select_directory_subtitle">通过 Android 原生文件选择器指定音乐文件夹</string>
+    <string name="settings_scan_rescan_title">立即全量扫描</string>
+    <string name="settings_scan_rescan_subtitle">重新扫描媒体库并刷新歌曲列表</string>
+    <string name="settings_app_permissions_title">系统应用权限</string>
+    <string name="settings_app_permissions_subtitle">查看与管理通知、存储等权限</string>
+    <string name="settings_clear_cache_title">清理应用缓存</string>
+    <string name="settings_clear_cache_subtitle">清除临时歌词、专辑封面与网络缓存</string>
+    <string name="settings_clear_cache_success">缓存已清理</string>
+    <string name="settings_appearance_title">外观与个性化</string>
+    <string name="settings_appearance_subtitle">深浅主题、调色板、莫奈动态取色与显示</string>
+    <string name="settings_about_services_title">服务与关于</string>
+    <string name="settings_about_services_subtitle">在线歌词源、缓存管理、系统权限与版本信息</string>
+
+    <!-- 设置改版新增文案 -->
+    <string name="settings_search_hint">搜索设置</string>
+    <string name="settings_search_empty">未找到相关设置</string>
+    <string name="settings_platforms_title">音源与账号</string>
+    <string name="settings_platforms_subtitle">音源启用、排序、登录与显示范围</string>
+    <string name="settings_general_title">通用</string>
+    <string name="settings_general_subtitle">音频输出、均衡器与全局行为</string>
+    <string name="settings_theme_title">主题设置</string>
+    <string name="settings_theme_subtitle">深浅外观、图片取色与壁纸动态色</string>
+    <string name="settings_personalization_title">个性化</string>
+    <string name="settings_personalization_subtitle">锁屏、通知栏与显示偏好</string>
+    <string name="settings_motion_title">播放设置</string>
+    <string name="settings_motion_subtitle">淡入淡出、无缝播放与音频过渡</string>
+    <string name="settings_scan_title">歌曲扫描</string>
+    <string name="settings_scan_subtitle">自动扫描、目录配置和过滤规则</string>
+    <string name="settings_about_title_group">关于</string>
+    <string name="settings_about_subtitle_group">版本信息、项目主页和开发者模式</string>
+
+    <!-- 自定义音源 -->
+    <string name="settings_custom_source_section_title">自定义在线音源 (JS)</string>
+    <string name="settings_custom_source_enable_title">裤佬SVIP音源</string>
+    <string name="settings_custom_source_enable_subtitle">启用外部 JS 在线音源解析引擎</string>
+    <string name="settings_custom_source_url_title">音源链接配置</string>
+    <string name="settings_custom_source_dialog_title">编辑音源链接 (JS / API)</string>
+    <string name="settings_custom_source_list_title">已加载音源渠道列表</string>
+    <string name="settings_source_kw_title">酷我音乐 (KW)</string>
+    <string name="settings_source_kw_subtitle">状态：已连接 · 128k / 320k / FLAC</string>
+    <string name="settings_source_wy_title">网易云音乐 (WY)</string>
+    <string name="settings_source_wy_subtitle">状态：待解析 · 标准 / 高品</string>
+    <string name="settings_source_tx_title">QQ 音乐 (TX)</string>
+    <string name="settings_source_tx_subtitle">状态：待解析 · 128k / 320k</string>
+    <string name="settings_source_kg_title">酷狗音乐 (KG)</string>
+    <string name="settings_source_kg_subtitle">状态：待解析 · 128k / 320k</string>
+    <string name="settings_source_mg_title">咪咕音乐 (MG)</string>
+    <string name="settings_source_mg_subtitle">状态：待解析 · 128k / 320k</string>
+
 
 </resources>

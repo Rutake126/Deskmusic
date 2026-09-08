@@ -15,17 +15,28 @@ enum class LibrarySortMode { TITLE, ARTIST, ALBUM, DURATION }
  * 字段语义（参见 requirements.md 13.2 / 5.x）：
  * - [songs]：当前会话扫描到的全部本地歌曲（来自 `MusicRepository.scanLocalMusic`）。
  * - [searchQuery]：搜索关键字，由用户输入实时更新（Req 5.8）。
- * - [selectedSection]：当前选中的库分类，默认 [LibrarySection.SONGS]。
+ * - [selectedSection]：当前选中的库分类，默认 [LibrarySection.RECENT]。
  * - [isLoading]：扫描中标志，UI 据此展示进度或保留先前列表。
  * - [hasScanned]：是否至少完成过一次本地音乐扫描，避免冷启动扫描前误显示空态。
  * - [permissionGranted]：音频读取权限是否已授予，未授权时 UI 应展示空态视图（Req 2.8）。
  * - [favorites]：持久化收藏歌曲 id 集合。
  */
+enum class OnlineSourceFilter(val displayName: String, val key: String) {
+    ALL("全部", ""),
+    NETEASE("网易云", "netease"),
+    QQ("QQ音乐", "qq"),
+    BILIBILI("哔哩哔哩", "bilibili"),
+    YOUTUBE("YouTube", "ytmusic"),
+    KUGOU("酷狗", "kg"),
+    KUWO("酷我", "kw"),
+    LOCAL("本地歌曲", "local"),
+}
+
 data class LibraryUiState(
     val songs: List<Song> = emptyList(),
     val searchInputQuery: String = "",
     val searchQuery: String = "",
-    val selectedSection: LibrarySection = LibrarySection.SONGS,
+    val selectedSection: LibrarySection = LibrarySection.RECENT,
     val sortMode: LibrarySortMode = LibrarySortMode.TITLE,
     val isLoading: Boolean = false,
     val hasScanned: Boolean = false,
@@ -36,6 +47,11 @@ data class LibraryUiState(
     val recentSongIds: List<Long> = emptyList(),
     val selectedSongIds: Set<Long> = emptySet(),
     val operationMessage: String? = null,
+    val onlineSearchResults: List<Song> = emptyList(),
+    val isSearchingOnline: Boolean = false,
+    val searchOnlineOnly: Boolean = false,
+    val onlineSourceFilter: OnlineSourceFilter = OnlineSourceFilter.ALL,
+    val playedOnlineSongs: Map<Long, Song> = emptyMap(),
 )
 
 /**
@@ -55,7 +71,7 @@ internal fun applyFilterAndSearch(state: LibraryUiState): List<Song> {
     val baseSongs = when (state.selectedSection) {
         LibrarySection.FAVORITES -> state.songs.filter { it.id in state.favorites }
         LibrarySection.RECENT -> state.recentSongIds
-            .mapNotNull { id -> state.songs.firstOrNull { it.id == id } }
+            .mapNotNull { id -> state.songs.firstOrNull { it.id == id } ?: state.playedOnlineSongs[id] }
         else -> state.songs
     }
     val q = state.searchQuery

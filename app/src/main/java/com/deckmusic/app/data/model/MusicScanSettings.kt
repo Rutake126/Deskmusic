@@ -24,6 +24,7 @@ data class MusicScanSettings(
     val autoScanEnabled: Boolean = true,
     val durationFilterEnabled: Boolean = true,
     val sizeFilterEnabled: Boolean = true,
+    val scanDirectory: String? = null,
 ) {
     companion object {
         val DEFAULT_CUSTOM_FORMATS: Set<AudioFileFormat> = setOf(

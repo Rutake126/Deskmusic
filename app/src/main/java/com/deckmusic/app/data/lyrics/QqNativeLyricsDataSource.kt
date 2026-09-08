@@ -13,6 +13,32 @@ class QqNativeLyricsDataSource @Inject constructor(
     override val provider: LyricProvider = LyricProvider.QQ_NATIVE
 
     override fun search(song: Song): List<LyricsCandidate> {
+        val directMid = if (song.sourcePath.startsWith("online://qq/")) {
+            song.sourcePath.removePrefix("online://qq/").substringBefore("?").trim()
+        } else null
+
+        if (!directMid.isNullOrBlank()) {
+            val lyrics = requestLyrics(directMid)
+            if (!lyrics.isNullOrBlank()) {
+                val parsed = LyricsParser.parseLyrics(lyrics)
+                if (parsed.isNotEmpty()) {
+                    return listOf(
+                        LyricsCandidate(
+                            id = "qq_native_${directMid}_direct",
+                            provider = provider,
+                            title = song.title,
+                            artist = song.artist,
+                            album = song.album,
+                            durationMs = song.durationMs,
+                            isSynced = LyricsParser.hasTimedLyrics(lyrics),
+                            rawLyrics = lyrics,
+                            lines = parsed,
+                        )
+                    )
+                }
+            }
+        }
+
         val keyword = "${song.title} ${song.artist}".trim()
         if (keyword.isBlank()) return emptyList()
 
@@ -83,12 +109,31 @@ class QqNativeLyricsDataSource @Inject constructor(
             .build()
             .toString()
         val json = JSONObject(httpClient.requestJson(url, REFERER))
-        val lyric = json.optString("lyric").takeIf { it.isNotBlank() }
-        val translated = json.optString("trans").takeIf { it.isNotBlank() }
+        val qrc = json.optString("qrc").takeIf(com.deckmusic.app.data.lyrics.parser.LyricsCleaningUtils::isValidLyricPayload)
+        val rawLyric = qrc ?: json.optString("lyric").takeIf(com.deckmusic.app.data.lyrics.parser.LyricsCleaningUtils::isValidLyricPayload)
+        if (rawLyric.isNullOrBlank()) return null
+
+        val candidate = if (com.deckmusic.app.data.lyrics.parser.LyricsCleaningUtils.isLikelyBase64(rawLyric)) {
+            com.deckmusic.app.data.lyrics.parser.LyricsCleaningUtils.decodeBase64Safe(rawLyric) ?: rawLyric
+        } else {
+            rawLyric
+        }
+        val decoded = com.deckmusic.app.data.source.provider.codec.QQMusicQrcCodec.decodeQqLyricPayload(candidate)
+            ?: candidate.takeIf(com.deckmusic.app.data.lyrics.parser.LyricsCleaningUtils::isMeaningfulLyrics)
+
+        val transCandidate = json.optString("trans").takeIf(com.deckmusic.app.data.lyrics.parser.LyricsCleaningUtils::isValidLyricPayload)
+        val translated = if (transCandidate != null && com.deckmusic.app.data.lyrics.parser.LyricsCleaningUtils.isLikelyBase64(transCandidate)) {
+            com.deckmusic.app.data.lyrics.parser.LyricsCleaningUtils.decodeBase64Safe(transCandidate) ?: transCandidate
+        } else transCandidate
+        val cleanTrans = translated?.let {
+            com.deckmusic.app.data.source.provider.codec.QQMusicQrcCodec.decodeQqLyricPayload(it)
+                ?: it.takeIf(com.deckmusic.app.data.lyrics.parser.LyricsCleaningUtils::isMeaningfulLyrics)
+        }
+
         return when {
-            !lyric.isNullOrBlank() && !translated.isNullOrBlank() -> "$lyric\n$translated"
-            !lyric.isNullOrBlank() -> lyric
-            !translated.isNullOrBlank() -> translated
+            !decoded.isNullOrBlank() && !cleanTrans.isNullOrBlank() -> "$decoded\n$cleanTrans"
+            !decoded.isNullOrBlank() -> decoded
+            !cleanTrans.isNullOrBlank() -> cleanTrans
             else -> null
         }
     }
