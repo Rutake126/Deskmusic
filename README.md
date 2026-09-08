@@ -7,6 +7,8 @@
 
 Deckmusic 是一款 Android 本地音乐播放器，使用 Kotlin、Jetpack Compose、Media3、Room、DataStore 与 Hilt 构建。它聚焦本地音乐扫描、沉浸式播放、歌词匹配和 Material You 风格的个性化设置。
 
+注：还有一些小Bug没有修复和功能暂时没有做好，目前算是基本能用。
+
 ## 功能亮点
 
 - 本地音乐库扫描，支持歌曲、专辑、文件夹、艺术家等分类浏览。
