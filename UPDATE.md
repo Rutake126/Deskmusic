@@ -2,6 +2,68 @@
 
 本文档记录 Deckmusic 项目的更新历史、架构演进与优化内容。
 
+### 2026-09-11 22:45
+- **切歌流程最小化修复：消除 Playing → Resolving 非法状态迁移与物理播放器重复调度**
+  - **FSM 状态迁移断言与切歌流转修复 (`PlaybackCoordinatorImpl.kt` / `PlaybackStatus.kt`)**：
+    - 在 `PlaybackTransitionValidator.isValid` 状态表中补充 `Buffering -> Switching` 合法边，支持欠载或播放中平滑切歌；
+    - `transitionStatus` 重构为具名布尔返回值函数；在 `dispatchPlayPlan` 中对 `Playing` / `Buffering` 引入正规的 `Switching` 中转流转（`Playing/Buffering → Switching → Resolving → Preparing → Playing`）；
+    - **FSM 拒绝硬门禁**：若 FSM 状态机转移校验失败（`ILLEGAL_TRANSITION`），立即输出 `[PLAN_REJECT]` 并直接终止当前切歌计划，**严禁继续调用 `engine.executePlan()`**，彻底切断“FSM 报错但底盘继续执行”的乱象。
+  - **切歌请求幂等性与重复调度拦截 (`PlaybackCoordinatorImpl.kt` / `PlaybackEngineImpl.kt`)**：
+    - **Coordinator 幂等性**：`dispatchPlayPlan` 检测到同一目标曲目正在 `Resolving` 或 `Preparing` 阶段时，立即输出 `[PLAN_DUPLICATE]` 并丢弃重复调度；
+    - **Engine 物理层幂等性**：`PlaybackEngineImpl` 增加 `lastExecutedRequestId`，入口检测若同一请求已完成物理装填则输出 `[EXECUTE_PLAN_ABORT]` 并返回；仅在显式源重试恢复（`retryCurrentSource`）时重置标记；
+    - **异步时序失效校验**：在异步网络解析直链前后及主线程调用 `setMediaItems` 之前执行三级时序快照校验，对过时请求输出 `[EXECUTE_PLAN_STALE]` 并安全丢弃，确保连续快速切歌时仅最新请求装填播放器。
+  - **阻断 MediaItemTransition 反向反馈回路 (`PlaybackCoordinatorImpl.kt`)**：
+    - 在 `TrackTransitioned` 事件中增加 `reason == 0 (AUTO)` 强过滤，屏蔽主动装填引起的 `reason == 3 (PLAYLIST_CHANGED)` 回调，彻底消除了 `dispatch → execute → transition → dispatch` 递归反馈回路。
+  - **结构化诊断日志链与快照澄清 (`MusicService.kt` / 诊断日志体系)**：
+    - 新增规范诊断日志：`[PLAN_ACCEPT]`、`[PLAN_REJECT]`、`[PLAN_STALE]`、`[PLAN_DUPLICATE]`、`[EXECUTE_PLAN_START]`、`[EXECUTE_PLAN_ABORT]`、`[EXECUTE_PLAN_STALE]`、`[MEDIA_TRANSITION]`；
+    - 澄清并修正 `MusicService` 快照日志中由于跨进程服务未持有 UI 变量而硬编码的 `uiCurrentSong=N/A` 注释，消除架构误解。
+  - **测试验证**：
+    - 单元测试全量执行通过（`.\gradlew.bat testDebugUnitTest`，`BUILD SUCCESSFUL`，36 actionable tasks 全绿）。
+
+---
+
+### 2026-09-11 22:00
+- **ExoPlayer 网络缓冲卡顿与业务层 Paused 误判彻底解耦修复（消除《渡情》等在线歌曲播放抖动）**
+  - **解耦网络 Buffering 与用户 Paused (`PlaybackEngineImpl.kt`)**：
+    - 废除在 `onIsPlayingChanged` 中检测 `playbackState == STATE_READY` 便直接发射 `Paused` 的割裂逻辑，消除毫秒级缓冲恢复瞬态被误报为“暂停”的缺陷；
+    - 建立中心化统一状态判定函数 `syncPhysicalState`，协同 `onPlaybackStateChanged`、`onIsPlayingChanged` 与新增的 `onPlayWhenReadyChanged` 监听；
+    - 严格根据 Media3 核心原则：`isPlaying=true -> Playing`，`STATE_BUFFERING 且 playWhenReady=true -> Buffering`，`STATE_READY 且 playWhenReady=true 但 isPlaying=false` 判定为音频渲染起步前过渡态并阻断 `Paused` 上报；仅在 `playWhenReady=false` 且非系统短暂压制时允许进入 `Paused`；
+    - 增加全量物理操作 `[PLAYER_OP]`、调度源 `[DISPATCH_PLAN]`、切歌重入 `[MEDIA_TRANSITION_REENTER]` 以及业务流向 `[BUSINESS_STATUS]` 诊断探针。
+  - **Release 标准版打包产物更新**：
+    - 全量单元测试 100% 通过（`BUILD SUCCESSFUL`）；
+    - 成功执行 R8 深度优化与死代码裁剪打包，更新根目录 Release 标准版安装包：[`Deckmusic-v0.1.0.apk`](file:///e:/2025/Deskmusic-main/Deckmusic-v0.1.0.apk)（3,732,692 字节，约 3.56 MB）。
+
+---
+- **播放核心有限状态机（PlaybackFSM）代际隔离与非法状态转换拦截修复**
+  - **根因分析与事件代际隔离 (`PlaybackEngineImpl.kt` / `PlaybackCoordinatorImpl.kt` / `PlaybackEvent.kt`)**：
+    - 切歌或点播新歌曲调度（`executePlan`）时，增加对旧音轨的物理暂停（`controller.pause()`），切断旧音频在异步网络解析直链期间继续播到末尾触发幽灵 `STATE_ENDED` 的物理源头；
+    - `PlaybackEvent.StatusChanged` 契约扩充 `generation: Long` 标识；
+    - `PlaybackEngineImpl` 底层回调中比对 `currentMediaItem?.mediaId` 与 `activeRequest?.targetSongId`，坚决丢弃不属于当前请求的残留事件；
+    - `PlaybackCoordinatorImpl` 串行管道建立代际门禁过滤，丢弃过时代际的 `StatusChanged` 事件；
+    - 在 FSM 处于 `Resolving` / `Preparing` 阶段时保护 `TogglePlayPause` / `Play` 意图，静待加载完成，禁止提前非法跳转至 `Playing`。
+  - **Release 标准版打包产物更新**：
+    - 全量自动化单元测试通过；
+    - 成功执行 R8 混淆优化与资源压缩构建，更新根目录 Release 标准版安装包：[`Deckmusic-v0.1.0.apk`](file:///e:/2025/Deskmusic-main/Deckmusic-v0.1.0.apk)（3,716,308 字节，约 3.54 MB）。
+
+---
+
+### 2026-09-10 00:20
+- **在线播放失败与音源健康状态深度重构优化（彻底区分播放失败与音源可用性）**
+  - **解耦“播放失败”与“音源不可用” (`SourceStatus.kt` / `SourceHealthManager.kt`)**：
+    - 扩充状态模型，引入 `TEMPORARY_ERROR` 与 `STALE_URL` 状态，`isPlayable()` 重新设计为仅在确认无源的 `UNAVAILABLE` 处于 30 分钟冷却期内时判定为不可播放；临时网络波动与旧直链过期均允许尝试播放；
+    - 降权后台静默探测与预取，探测失败仅标记 `TEMPORARY_ERROR`，严禁标记 `UNAVAILABLE`，彻底避免后台探测“提前拉黑”正常歌曲。
+  - **Media3 异常深度分类与 403 签名研判 (`PlaybackFailureClassifier.kt` / `RecoveryAction.kt`)**：
+    - 递归解包 ExoPlayer `PlaybackException` 异常树，提取 HTTP 状态码（403, 404, 5xx）、超时及 DNS 异常；
+    - 结合 URL 防盗链签名特征、缓存来源与单次会话重试记录智能研判，不将 403 简单等价为直链过期，且同一播放尝试中最多重新解析恢复 1 次，严禁无限循环重试卡死。
+  - **强类型 Resolver 结果与并发请求去重 (`ResolveResult.kt` / `PlayableMediaItemResolver.kt`)**：
+    - 引入 `ResolveResult`（`Success`, `NoSource`, `TemporaryFailure`, `StaleUrl`, `Failed`），彻底消除用 `null` 承担所有错误；
+    - 引入 `ConcurrentHashMap` + `Deferred` 实现 In-flight 请求合并去重，防止并发解析争抢与状态踩踏。
+  - **用户主动点播最高优先级突破负缓存 (`PlaybackCoordinatorImpl.kt`)**：
+    - 用户主动点击歌曲（`PlaySong` / `PlayQueue` 目标首 / `RetryFromError`）时，强制调用 `forceRefreshSource` 突破负缓存并驱逐旧 Cache，保证随时获得重新解析机会；自动切歌维持智能跳过与熔断保护。
+  - **Release 标准版打包产物更新**：
+    - 全量 112 项单元测试 100% 通过；
+    - 成功执行 R8 混淆瘦身与资源压缩，打包更新根目录 Release 标准版安装包：[`Deckmusic-v0.1.0.apk`](file:///e:/2025/Deskmusic-main/Deckmusic-v0.1.0.apk)（3,716,308 字节，约 3.54 MB）。
+
 ---
 
 ### 2026-09-08 13:15

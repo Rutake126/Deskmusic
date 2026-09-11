@@ -84,12 +84,20 @@ class PlayerViewModel @Inject constructor(
                     null
                 }
 
+                // 状态门禁：切歌与准备过渡期（Resolving / Preparing / Switching）且尚未正式发声时，抑制脏进度闪跳
+                val isTransitioning = (playbackState.status == com.deckmusic.app.playback.model.PlaybackStatus.Resolving ||
+                    playbackState.status == com.deckmusic.app.playback.model.PlaybackStatus.Preparing ||
+                    playbackState.status == com.deckmusic.app.playback.model.PlaybackStatus.Switching) &&
+                    !playbackState.isPlaying
+                val safeProgress = if (isTransitioning) 0L else playbackState.positionMs
+                val safeIsPlaying = playbackState.isPlaying && !isTransitioning
+
                 _state.update { current ->
                     current.copy(
                         currentSong = newSong,
                         queue = playbackState.queue,
-                        isPlaying = playbackState.isPlaying,
-                        progressMs = playbackState.positionMs,
+                        isPlaying = safeIsPlaying,
+                        progressMs = safeProgress,
                         durationMs = playbackState.durationMs,
                         volume = playbackState.volume,
                         playMode = playbackState.playMode,

@@ -242,9 +242,9 @@ class MusicService : MediaSessionService() {
         val log = buildString {
             appendLine("[PLAY_SYNC_SNAPSHOT] [SERVICE]")
             appendLine("reason=$reason")
-            appendLine("uiCurrentSong=N/A (Service)")
-            appendLine("currentTargetSongId=N/A (Service)")
-            appendLine("generation=N/A (Service)")
+            appendLine("uiCurrentSong=N/A (Managed by PlaybackCoordinator; see player.currentMediaItem below)")
+            appendLine("currentTargetSongId=N/A (Managed by PlaybackCoordinator)")
+            appendLine("generation=N/A (Managed by PlaybackCoordinator)")
             appendLine()
             appendLine("player.currentMediaItem=$item")
             appendLine("player.currentMediaItem.mediaId=${item?.mediaId}")

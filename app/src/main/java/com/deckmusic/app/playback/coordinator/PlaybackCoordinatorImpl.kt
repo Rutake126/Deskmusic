@@ -63,15 +63,28 @@ class PlaybackCoordinatorImpl @Inject constructor(
     private val _diagnostics = MutableStateFlow(PlaybackDiagnostics())
     override val diagnostics: StateFlow<PlaybackDiagnostics> = _diagnostics.asStateFlow()
 
-    // 3.1 有界管道：容量 64，溢出时丢弃最旧指令
-    private val intentChannel = Channel<PlaybackIntent>(
-        capacity = 64,
+    /**
+     * 统一消息类型：将外部意图 (PlaybackIntent) 与底层物理事件 (PlaybackEvent)
+     * 合并到同一个串行管道中消费，彻底消除两个独立协程间的竞态条件。
+     *
+     * 之前的架构中，意图与事件分别在两个协程中处理，它们同时操作共享的
+     * [queue] 和 [_state]，导致 UI 的 currentSong 可能与实际播放的曲目不一致。
+     */
+    private sealed interface CoordinatorMessage {
+        data class IntentMsg(val intent: PlaybackIntent) : CoordinatorMessage
+        data class EventMsg(val event: PlaybackEvent) : CoordinatorMessage
+    }
+
+    // 3.1 有界统一管道：容量 128，溢出时丢弃最旧消息
+    private val messageChannel = Channel<CoordinatorMessage>(
+        capacity = 128,
         onBufferOverflow = BufferOverflow.DROP_OLDEST,
     )
 
     // 双重时序防线
     private var currentGeneration: Long = 0L
     private var currentRequestId: Long = 0L
+    private var activeTargetSongId: Long? = null
 
     // 300ms 外设与高频按键防抖
     private var lastNavIntentTimeMs: Long = 0L
@@ -80,10 +93,13 @@ class PlaybackCoordinatorImpl @Inject constructor(
     private var snapshotSaveJob: Job? = null
 
     init {
-        // 单协程串行消费外部意图（Single Writer）
+        // 单一 Writer 协程：统一串行消费意图与事件，消除并发竞态
         scope.launch {
-            for (intent in intentChannel) {
-                processIntentSerial(intent)
+            for (msg in messageChannel) {
+                when (msg) {
+                    is CoordinatorMessage.IntentMsg -> processIntentSerial(msg.intent)
+                    is CoordinatorMessage.EventMsg -> processEventSerial(msg.event)
+                }
             }
         }
 
@@ -95,14 +111,14 @@ class PlaybackCoordinatorImpl @Inject constructor(
                 } else {
                     WindowPolicy(windowSize = 1, prefetchAhead = 0, lowDataMode = true, localAggressive = false)
                 }
-                intentChannel.send(PlaybackIntent.SetWindowPolicy(policy))
+                messageChannel.send(CoordinatorMessage.IntentMsg(PlaybackIntent.SetWindowPolicy(policy)))
             }
         }
 
-        // 引擎底层物理事件串行化汇入
+        // 将引擎底层物理事件桥接到统一管道，确保与意图严格按序处理
         scope.launch {
             engine.events.collect { event ->
-                processEventSerial(event)
+                messageChannel.send(CoordinatorMessage.EventMsg(event))
             }
         }
 
@@ -146,7 +162,7 @@ class PlaybackCoordinatorImpl @Inject constructor(
             else -> {}
         }
 
-        intentChannel.trySend(intent)
+        messageChannel.trySend(CoordinatorMessage.IntentMsg(intent))
     }
 
     /**
@@ -158,10 +174,15 @@ class PlaybackCoordinatorImpl @Inject constructor(
         when (intent) {
             is PlaybackIntent.PlayQueue -> {
                 currentGeneration++
+                val initialTarget = intent.queue.getOrNull(intent.startIndex)
+                if (initialTarget != null) {
+                    // 用户明确点击目标歌曲，最高优先级：强制突破负缓存并驱逐可能失效的 URL 缓存
+                    sourceHealthManager.forceRefreshSource(initialTarget.id)
+                }
                 sourceHealthManager.probeQueue(intent.queue)
                 var targetSong = queue.setQueue(intent.queue, intent.startIndex)
-                if (targetSong != null && !sourceHealthManager.isPlayable(targetSong)) {
-                    val nextPlayable = queue.next { sourceHealthManager.isPlayable(it) }
+                if (targetSong != null && sourceHealthManager.isKnownUnavailable(targetSong)) {
+                    val nextPlayable = queue.next { sourceHealthManager.canAttemptPlayback(it) }
                     if (nextPlayable != null) {
                         targetSong = nextPlayable
                         _state.update { it.copy(skippedSongsHint = "已为您自动跳过暂无可用音源的歌曲") }
@@ -170,27 +191,30 @@ class PlaybackCoordinatorImpl @Inject constructor(
                 recoveryPolicy.reset()
                 _state.update { it.copy(errorMessage = null, skippedSongsHint = it.skippedSongsHint) }
                 if (targetSong != null) {
-                    dispatchPlayPlan(targetSong)
+                    dispatchPlayPlan(targetSong, caller = "PlayQueue")
                 }
             }
 
             is PlaybackIntent.PlaySong -> {
                 currentGeneration++
+                // 用户明确点播单曲，最高优先级：强制突破负缓存并重新解析
+                sourceHealthManager.forceRefreshSource(intent.song.id)
                 sourceHealthManager.probeQueue(listOf(intent.song))
                 val targetSong = queue.playSong(intent.song)
                 recoveryPolicy.reset()
                 _state.update { it.copy(errorMessage = null, skippedSongsHint = null) }
-                dispatchPlayPlan(targetSong)
+                dispatchPlayPlan(targetSong, caller = "PlaySong")
             }
 
             is PlaybackIntent.Next -> {
                 if (_state.value.status == PlaybackStatus.Error || recoveryPolicy.currentSkips >= recoveryPolicy.maxConsecutiveSkips) {
                     recoveryPolicy.reset()
                 }
+                currentGeneration++
                 _state.update { it.copy(errorMessage = null, skippedSongsHint = null) }
-                val nextSong = queue.next { sourceHealthManager.isPlayable(it) }
+                val nextSong = queue.next { sourceHealthManager.canAttemptPlayback(it) }
                 if (nextSong != null) {
-                    dispatchPlayPlan(nextSong)
+                    dispatchPlayPlan(nextSong, caller = "Next")
                 } else {
                     transitionStatus(PlaybackStatus.Completed)
                 }
@@ -200,10 +224,11 @@ class PlaybackCoordinatorImpl @Inject constructor(
                 if (_state.value.status == PlaybackStatus.Error || recoveryPolicy.currentSkips >= recoveryPolicy.maxConsecutiveSkips) {
                     recoveryPolicy.reset()
                 }
+                currentGeneration++
                 _state.update { it.copy(errorMessage = null, skippedSongsHint = null) }
-                val prevSong = queue.previous { sourceHealthManager.isPlayable(it) }
+                val prevSong = queue.previous { sourceHealthManager.canAttemptPlayback(it) }
                 if (prevSong != null) {
-                    dispatchPlayPlan(prevSong)
+                    dispatchPlayPlan(prevSong, caller = "Previous")
                 }
             }
 
@@ -216,11 +241,13 @@ class PlaybackCoordinatorImpl @Inject constructor(
                         recoveryPolicy.reset()
                         _state.update { it.copy(errorMessage = null, skippedSongsHint = null) }
                     }
-                    if (_state.value.status == PlaybackStatus.Idle || _state.value.currentSong == null) {
-                        val first = queue.currentSong ?: queue.items.firstOrNull()
+                    if (_state.value.status == PlaybackStatus.Idle || _state.value.status == PlaybackStatus.Stopped || _state.value.currentSong == null) {
+                        val first = queue.currentSong ?: queue.items.firstOrNull()?.also { queue.playSong(it) }
                         if (first != null) {
-                            dispatchPlayPlan(first)
+                            dispatchPlayPlan(first, caller = "TogglePlayPause")
                         }
+                    } else if (_state.value.status == PlaybackStatus.Resolving || _state.value.status == PlaybackStatus.Preparing) {
+                        Log.d(TAG, "[INTENT_IGNORED] TogglePlayPause ignored because status is ${_state.value.status}")
                     } else {
                         transitionStatus(PlaybackStatus.Playing)
                         engine.play()
@@ -234,8 +261,17 @@ class PlaybackCoordinatorImpl @Inject constructor(
                         recoveryPolicy.reset()
                         _state.update { it.copy(errorMessage = null, skippedSongsHint = null) }
                     }
-                    transitionStatus(PlaybackStatus.Playing)
-                    engine.play()
+                    if (_state.value.status == PlaybackStatus.Idle || _state.value.status == PlaybackStatus.Stopped || _state.value.currentSong == null) {
+                        val first = queue.currentSong ?: queue.items.firstOrNull()?.also { queue.playSong(it) }
+                        if (first != null) {
+                            dispatchPlayPlan(first, caller = "Play")
+                        }
+                    } else if (_state.value.status == PlaybackStatus.Resolving || _state.value.status == PlaybackStatus.Preparing) {
+                        Log.d(TAG, "[INTENT_IGNORED] Play ignored because status is ${_state.value.status}")
+                    } else {
+                        transitionStatus(PlaybackStatus.Playing)
+                        engine.play()
+                    }
                 }
             }
 
@@ -310,7 +346,8 @@ class PlaybackCoordinatorImpl @Inject constructor(
                 _state.update { it.copy(errorMessage = null, skippedSongsHint = null) }
                 val current = queue.currentSong
                 if (current != null) {
-                    dispatchPlayPlan(current)
+                    sourceHealthManager.forceRefreshSource(current.id)
+                    dispatchPlayPlan(current, caller = "RetryFromError")
                 }
             }
 
@@ -330,7 +367,13 @@ class PlaybackCoordinatorImpl @Inject constructor(
     private suspend fun processEventSerial(event: PlaybackEvent) {
         when (event) {
             is PlaybackEvent.StatusChanged -> {
-                transitionStatus(event.status)
+                if ((event.generation != 0L && event.generation != currentGeneration) ||
+                    (_state.value.status == PlaybackStatus.Stopped && event.status == PlaybackStatus.Switching)
+                ) {
+                    Log.w(TAG, "[DISCARD_STALE_STATUS] Discarding status ${event.status} (gen=${event.generation}, currentGen=$currentGeneration, fsmStatus=${_state.value.status})")
+                } else {
+                    transitionStatus(event.status)
+                }
             }
 
             is PlaybackEvent.IsPlayingChanged -> {
@@ -341,11 +384,13 @@ class PlaybackCoordinatorImpl @Inject constructor(
             }
 
             is PlaybackEvent.PhysicalPositionUpdated -> {
-                _state.update {
-                    it.copy(
-                        positionMs = event.positionMs,
-                        bufferedPositionMs = event.bufferedPositionMs,
-                    )
+                if (event.generation == currentGeneration) {
+                    _state.update {
+                        it.copy(
+                            positionMs = event.positionMs,
+                            bufferedPositionMs = event.bufferedPositionMs,
+                        )
+                    }
                 }
             }
 
@@ -354,25 +399,57 @@ class PlaybackCoordinatorImpl @Inject constructor(
             }
 
             is PlaybackEvent.TrackTransitioned -> {
-                // 底层 ExoPlayer 自然流转下一首
                 val mediaId = event.mediaId
-                if (mediaId != null) {
-                    val idLong = mediaId.toLongOrNull()
-                    val targetSong = queue.items.find { it.id == idLong }
-                    if (targetSong != null) {
-                        if (!sourceHealthManager.isPlayable(targetSong)) {
-                            val nextPlayable = queue.next { sourceHealthManager.isPlayable(it) }
-                            if (nextPlayable != null) {
-                                dispatchPlayPlan(nextPlayable)
-                                return
-                            }
+                val reason = event.reason
+                val current = queue.currentSong
+                val idLong = mediaId?.toLongOrNull()
+                val targetSong = queue.items.find { it.id == idLong }
+                val logMsg = "[MEDIA_TRANSITION] reason=$reason mediaId=$mediaId currentSong=${current?.title}(${current?.id}) targetSong=${targetSong?.title}(${targetSong?.id}) requestId=$currentRequestId generation=$currentGeneration fsmStatus=${_state.value.status}"
+                Log.i(TAG, logMsg)
+                try { com.deckmusic.app.util.AppLogCollector.append(TAG, logMsg) } catch (_: Throwable) {}
+
+                // 核心防护：仅当 reason == 0 (MEDIA_ITEM_TRANSITION_REASON_AUTO) 时才作为 Gapless 自然切歌处理；
+                // reason=3 (PLAYLIST_CHANGED) 为 executePlan(setMediaItems) 引起的回调，严禁反向递归触发 dispatchPlayPlan！
+                if (reason != 0) {
+                    return
+                }
+
+                if (targetSong != null && targetSong.id != queue.currentSong?.id) {
+                    currentGeneration++
+                    val isUnavailable = sourceHealthManager.isKnownUnavailable(targetSong)
+                    if (isUnavailable) {
+                        // 目标歌曲已知不可用，走主动 executePlan 路径，
+                        // executePlan 会在内部更新 Engine.activeRequest，
+                        // 无需在此处调用 syncGaplessTransition。
+                        val reenterMsg = "[MEDIA_TRANSITION_REENTER] reason=$reason targetSong=${targetSong.title}(${targetSong.id}) isKnownUnavailable=true"
+                        Log.w(TAG, reenterMsg)
+                        try { com.deckmusic.app.util.AppLogCollector.append(TAG, reenterMsg) } catch (_: Throwable) {}
+                        val nextPlayable = queue.next { sourceHealthManager.canAttemptPlayback(it) }
+                        if (nextPlayable != null) {
+                            dispatchPlayPlan(nextPlayable, caller = "TrackTransitioned_Unavailable")
+                            return
                         }
+                    }
+                        // --- P0 修复：同步 Engine 的 activeRequest ---
+                        // TrackTransitioned（Gapless 自然切歌）不走 executePlan 路径，
+                        // 必须手动同步 Engine.activeRequest.generation = currentGeneration，
+                        // 否则 positionPollingJob 发出的 PhysicalPositionUpdated(oldGen)
+                        // 会因 generation mismatch 被 processEventSerial 丢弃，
+                        // 导致音乐正常播放但进度条永远停在 0。
+                        currentRequestId++
+                        _diagnostics.update {
+                            it.copy(
+                                currentRequestId = currentRequestId,
+                                currentGeneration = currentGeneration,
+                            )
+                        }
+                        engine.syncGaplessTransition(currentGeneration, currentRequestId, targetSong.id)
+                        // -------------------------------------------
                         queue.playSong(targetSong)
                         syncQueueState()
                         scheduleSnapshotSave()
                     }
                 }
-            }
 
             is PlaybackEvent.StreamReady -> {
                 sourceHealthManager.markAvailable(event.song.id, "")
@@ -380,7 +457,21 @@ class PlaybackCoordinatorImpl @Inject constructor(
             }
 
             is PlaybackEvent.ResolveFailure -> {
-                sourceHealthManager.markUnavailable(event.song.id, event.cause.toString())
+                when (event.cause) {
+                    is com.deckmusic.app.playback.model.ResolveFailureCause.NotFound,
+                    is com.deckmusic.app.playback.model.ResolveFailureCause.NoCopyright -> {
+                        // 仅当明确无源或无版权时，标记 UNAVAILABLE（30分钟冷却）
+                        sourceHealthManager.markUnavailable(event.song.id, event.cause.toString())
+                    }
+                    is com.deckmusic.app.playback.model.ResolveFailureCause.StaleUrl -> {
+                        // 判定为直链失效，标记临时状态并驱动后续重试
+                        sourceHealthManager.markTemporaryError(event.song.id, "Stale URL")
+                    }
+                    else -> {
+                        // 网络抖动、超时、5xx 等临时错误，绝不标记 UNAVAILABLE
+                        sourceHealthManager.markTemporaryError(event.song.id, event.cause.toString())
+                    }
+                }
                 handleResolveFailure(event)
             }
 
@@ -409,8 +500,45 @@ class PlaybackCoordinatorImpl @Inject constructor(
         }
     }
 
-    private suspend fun dispatchPlayPlan(song: Song) {
-        _state.update { it.copy(errorMessage = null, skippedSongsHint = null) }
+    private suspend fun dispatchPlayPlan(song: Song, caller: String = "Unknown") {
+        val fsmStatus = _state.value.status
+        val isPlaying = _state.value.isPlaying
+        val currentSong = _state.value.currentSong
+        val stackSnippet = Throwable().stackTrace.take(6).joinToString(" <- ") {
+            "${it.className.substringAfterLast('.')}.${it.methodName}:${it.lineNumber}"
+        }
+        val dispatchMsg = "[DISPATCH_PLAN] caller=$caller targetSong=${song.title}(id=${song.id}) currentSong=${currentSong?.title}(id=${currentSong?.id}) fsmStatus=$fsmStatus isPlaying=$isPlaying reqId=${currentRequestId + 1} gen=$currentGeneration stack=$stackSnippet"
+        Log.i(TAG, dispatchMsg)
+        try { com.deckmusic.app.util.AppLogCollector.append(TAG, dispatchMsg) } catch (_: Throwable) {}
+
+        // 1. 幂等性防护：若当前同一首歌曲已经在解析/准备中，丢弃重复规划
+        if (song.id == activeTargetSongId && (fsmStatus == PlaybackStatus.Resolving || fsmStatus == PlaybackStatus.Preparing)) {
+            val dupMsg = "[PLAN_DUPLICATE] requestId=$currentRequestId generation=$currentGeneration targetSong=${song.title}(${song.id}) fsmStatus=$fsmStatus currentSong=${currentSong?.title}(${currentSong?.id})"
+            Log.w(TAG, dupMsg)
+            try { com.deckmusic.app.util.AppLogCollector.append(TAG, dupMsg) } catch (_: Throwable) {}
+            return
+        }
+
+        // 2. FSM 状态推进：若处于 Playing 或 Buffering，经由 Switching 转入 Resolving
+        if (fsmStatus == PlaybackStatus.Playing || fsmStatus == PlaybackStatus.Buffering) {
+            val switchingAccepted = transitionStatus(PlaybackStatus.Switching)
+            if (!switchingAccepted) {
+                val rejectMsg = "[PLAN_REJECT] FSM rejected transition from $fsmStatus to Switching: requestId=${currentRequestId + 1} generation=$currentGeneration targetSong=${song.title}(${song.id}) fsmStatus=${_state.value.status} currentSong=${currentSong?.title}(${currentSong?.id})"
+                Log.e(TAG, rejectMsg)
+                try { com.deckmusic.app.util.AppLogCollector.append(TAG, rejectMsg) } catch (_: Throwable) {}
+                return
+            }
+        }
+
+        val accepted = transitionStatus(PlaybackStatus.Resolving)
+        if (!accepted) {
+            val rejectMsg = "[PLAN_REJECT] FSM rejected transition to Resolving: requestId=${currentRequestId + 1} generation=$currentGeneration targetSong=${song.title}(${song.id}) fsmStatus=${_state.value.status} currentSong=${currentSong?.title}(${currentSong?.id})"
+            Log.e(TAG, rejectMsg)
+            try { com.deckmusic.app.util.AppLogCollector.append(TAG, rejectMsg) } catch (_: Throwable) {}
+            return
+        }
+
+        activeTargetSongId = song.id
         currentRequestId++
         val request = PlaybackRequest(
             requestId = currentRequestId,
@@ -425,16 +553,28 @@ class PlaybackCoordinatorImpl @Inject constructor(
             )
         }
 
+        val acceptMsg = "[PLAN_ACCEPT] requestId=${request.requestId} generation=${request.generation} targetSong=${song.title}(${song.id}) fsmStatus=${_state.value.status} currentSong=${currentSong?.title}(${currentSong?.id})"
+        Log.i(TAG, acceptMsg)
+        try { com.deckmusic.app.util.AppLogCollector.append(TAG, acceptMsg) } catch (_: Throwable) {}
+
+        _state.update {
+            it.copy(
+                errorMessage = null,
+                skippedSongsHint = null,
+                positionMs = 0L,
+                bufferedPositionMs = 0L,
+            )
+        }
+
         val plan = PlaybackPlan(
             request = request,
             currentSong = song,
-            nextSong = queue.peekNext { sourceHealthManager.isPlayable(it) },
-            previousSong = queue.peekPrevious { sourceHealthManager.isPlayable(it) },
+            nextSong = queue.peekNext { sourceHealthManager.canAttemptPlayback(it) },
+            previousSong = queue.peekPrevious { sourceHealthManager.canAttemptPlayback(it) },
             policy = _diagnostics.value.windowPolicy,
         )
 
         syncQueueState()
-        transitionStatus(PlaybackStatus.Resolving)
         scheduleSnapshotSave()
 
         engine.executePlan(plan)
@@ -485,9 +625,10 @@ class PlaybackCoordinatorImpl @Inject constructor(
                     _state.update { it.copy(skippedSongsHint = decision.hintMessage) }
                 }
                 transitionStatus(PlaybackStatus.Switching)
-                val nextSong = queue.next { sourceHealthManager.isPlayable(it) }
+                currentGeneration++
+                val nextSong = queue.next { sourceHealthManager.canAttemptPlayback(it) }
                 if (nextSong != null) {
-                    dispatchPlayPlan(nextSong)
+                    dispatchPlayPlan(nextSong, caller = "SKIP_TO_NEXT")
                 } else {
                     transitionStatus(PlaybackStatus.Completed)
                 }
@@ -512,37 +653,61 @@ class PlaybackCoordinatorImpl @Inject constructor(
             Log.w(TAG, "[DISCARD_FATAL_ERROR] Already in Error status")
             return
         }
+        // 核心防御：严禁使用当前 Coordinator 状态伪造 request！
+        // 校验代际与请求 ID，若错误属于上一首被切走的歌曲，坚决丢弃，绝对不能误杀新歌曲！
+        if (event.generation != currentGeneration || event.requestId != currentRequestId) {
+            Log.w(TAG, "[DISCARD_STALE_PLAYER_ERROR] Discarding error from stale request: event=$event, currentGen=$currentGeneration, currentReqId=$currentRequestId")
+            return
+        }
         val current = queue.currentSong
-        if (current != null) {
-            val req = PlaybackRequest(currentRequestId, currentGeneration, current.id)
+        if (current != null && current.id == event.songId) {
+            when (event.cause) {
+                is com.deckmusic.app.playback.model.ResolveFailureCause.NotFound,
+                is com.deckmusic.app.playback.model.ResolveFailureCause.NoCopyright -> {
+                    sourceHealthManager.markUnavailable(current.id, event.cause.toString())
+                }
+                is com.deckmusic.app.playback.model.ResolveFailureCause.StaleUrl -> {
+                    sourceHealthManager.markTemporaryError(current.id, "Stale URL detected by player")
+                }
+                else -> {
+                    sourceHealthManager.markTemporaryError(current.id, event.message)
+                }
+            }
+
+            val req = PlaybackRequest(event.requestId, event.generation, current.id)
             handleResolveFailure(
                 PlaybackEvent.ResolveFailure(
                     request = req,
                     song = current,
-                    cause = com.deckmusic.app.playback.model.ResolveFailureCause.Unknown(Throwable(event.message)),
+                    cause = event.cause,
                 )
             )
         }
     }
 
-    private fun transitionStatus(newStatus: PlaybackStatus) {
+    private fun transitionStatus(newStatus: PlaybackStatus): Boolean {
         val current = _state.value.status
-        if (current == newStatus) return
+        if (current == newStatus) return true
 
         val isValid = PlaybackTransitionValidator.validateAndLog(current, newStatus)
         if (isValid) {
             _state.update { it.copy(status = newStatus) }
+            return true
         }
+        return false
     }
 
     private fun syncQueueState() {
         val current = queue.currentSong
         _state.update {
+            val isSongChanged = current?.id != it.currentSong?.id
             it.copy(
                 queue = queue.items,
                 currentIndex = queue.currentIndex,
                 currentSong = current,
                 durationMs = current?.durationMs ?: it.durationMs,
+                positionMs = if (isSongChanged) 0L else it.positionMs,
+                bufferedPositionMs = if (isSongChanged) 0L else it.bufferedPositionMs,
                 playMode = queue.playMode,
             )
         }

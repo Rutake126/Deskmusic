@@ -7,7 +7,10 @@ import androidx.media3.common.MediaMetadata
 import com.deckmusic.app.data.model.Song
 import com.deckmusic.app.data.source.SourceResolver
 import com.deckmusic.app.data.source.provider.OnlineProviderManager
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.withContext
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -49,73 +52,126 @@ class PlayableMediaItemResolver @Inject constructor(
         fun isPlayableUri(uri: Uri?): Boolean = isPlayableUri(uri?.toString())
     }
 
+    private val inFlightResolves = java.util.concurrent.ConcurrentHashMap<Long, kotlinx.coroutines.Deferred<ResolveResult>>()
+    private val resolverScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + Dispatchers.IO)
+
     /**
-     * 将业务歌曲解析为 [PlayableStream]。
-     * 支持本地直通、内存缓存与网络多源容灾解析。
+     * 将业务歌曲解析为强类型 [ResolveResult]。
+     * 支持本地直通、内存缓存、并发去重与网络多源容灾解析。
      */
-    suspend fun resolveStream(song: Song): PlayableStream? = withContext(Dispatchers.IO) {
+    suspend fun resolveStreamResult(song: Song, bypassCache: Boolean = false): ResolveResult = withContext(Dispatchers.IO) {
         val isLocal = !song.sourcePath.startsWith("online://")
 
         if (isLocal) {
-            return@withContext PlayableStream(
+            val stream = PlayableStream(
                 songId = song.id,
                 playableUri = song.uri,
                 expiresAtMs = StreamExpiryPolicy.calculateExpiresAt("", isLocal = true),
                 source = "local",
                 isLocal = true,
             )
+            return@withContext ResolveResult.Success(stream)
         }
 
-        // 1. 先查缓存
-        val cached = streamCache.get(song)
-        if (cached != null && !cached.isExpired && isPlayableUri(cached.playableUri)) {
-            Log.d(TAG, "[PLAYBACK_CACHE] hit songId=${song.id}, title=${song.title}")
-            return@withContext cached
+        if (bypassCache) {
+            streamCache.invalidate(song.id)
+        } else {
+            // 1. 先查缓存
+            val cached = streamCache.get(song)
+            if (cached != null && !cached.isExpired && isPlayableUri(cached.playableUri)) {
+                Log.d(TAG, "[PLAYBACK_CACHE] hit songId=${song.id}, title=${song.title}")
+                return@withContext ResolveResult.Success(cached)
+            }
         }
 
-        // 2. 缓存未命中，调用统一 SourceResolver 抓取真实直链
+        // 2. 并发去重：多个同时请求同首歌曲复用同一个 Deferred，避免重复打垮第三方接口
+        val deferred = inFlightResolves.compute(song.id) { _, existing ->
+            if (existing != null && existing.isActive) {
+                Log.d(TAG, "[PLAYBACK_RESOLVE][DEDUPLICATED] Join in-flight resolve for songId=${song.id}")
+                existing
+            } else {
+                resolverScope.async(Dispatchers.IO) {
+                    try {
+                        doResolveNetworkStream(song)
+                    } finally {
+                        inFlightResolves.remove(song.id)
+                    }
+                }
+            }
+        }!!
+
+        deferred.await()
+    }
+
+    private suspend fun doResolveNetworkStream(song: Song): ResolveResult {
         Log.d(TAG, "[PLAYBACK_RESOLVE] start resolving songId=${song.id}, title=${song.title}, sourcePath=${song.sourcePath}")
-        var resolvedUrl = runCatching {
+        var networkThrowable: Throwable? = null
+        val resolveRun = runCatching {
             SourceResolver.resolvePlayableStreamUrl(
                 sourcePath = song.sourcePath,
                 fallbackTitle = song.title,
                 fallbackArtist = song.artist,
                 expectedDurationMs = song.durationMs,
             )
-        }.getOrNull()
+        }
+
+        var currentUrl = resolveRun.getOrElse {
+            networkThrowable = it
+            null
+        }
 
         // 容灾保障：如果拿到的是重定向或 API 地址，通过 tryExtractStreamUrl 探查真实 302 直链
-        if (!resolvedUrl.isNullOrBlank() && (!isPlayableUri(resolvedUrl) || !SourceResolver.isPlayableAudioUrl(resolvedUrl))) {
-            val direct = SourceResolver.tryExtractStreamUrl(resolvedUrl)
+        val candidate = currentUrl
+        if (!candidate.isNullOrBlank() && (!isPlayableUri(candidate) || !SourceResolver.isPlayableAudioUrl(candidate))) {
+            val direct = runCatching { SourceResolver.tryExtractStreamUrl(candidate) }.getOrNull()
             if (!direct.isNullOrBlank() && SourceResolver.isPlayableAudioUrl(direct)) {
-                resolvedUrl = direct
+                currentUrl = direct
             }
         }
 
         // 若仍未成功，使用智能跨平台搜索保底回退（仅对非 QQ 音乐歌曲启用，QQ 音乐严格使用纯正原生音源，严禁跨平台混音）
         val isQQMusic = song.sourcePath.startsWith("online://qq/") || song.sourcePath.contains("/tx/")
-        if (!isQQMusic && (resolvedUrl.isNullOrBlank() || !isPlayableUri(resolvedUrl))) {
-            val fallback = SourceResolver.crossSearchFallback(
-                title = song.title,
-                artist = song.artist,
-                expectedDurationMs = song.durationMs,
-            )
+        val fallbackCandidate = currentUrl
+        if (!isQQMusic && (fallbackCandidate.isNullOrBlank() || !isPlayableUri(fallbackCandidate))) {
+            val fallbackRun = runCatching {
+                SourceResolver.crossSearchFallback(
+                    title = song.title,
+                    artist = song.artist,
+                    expectedDurationMs = song.durationMs,
+                )
+            }
+            val fallback = fallbackRun.getOrElse {
+                if (networkThrowable == null) networkThrowable = it
+                null
+            }
             if (!fallback.isNullOrBlank() && isPlayableUri(fallback)) {
-                resolvedUrl = fallback
+                currentUrl = fallback
             }
         }
 
-        if (resolvedUrl.isNullOrBlank()) {
-            Log.w(TAG, "[PLAYBACK_RESOLVE][FAIL] cannot resolve playable url for songId=${song.id}, title=${song.title}")
-            return@withContext null
+        val finalUrl = currentUrl
+        if (finalUrl.isNullOrBlank()) {
+            if (networkThrowable != null) {
+                val isTimeoutOrNet = networkThrowable is java.io.IOException ||
+                    networkThrowable is java.net.SocketTimeoutException ||
+                    networkThrowable is java.net.UnknownHostException
+                return if (isTimeoutOrNet) {
+                    Log.w(TAG, "[PLAYBACK_RESOLVE][TEMP_FAIL] network exception for songId=${song.id}: ${networkThrowable?.message}")
+                    ResolveResult.TemporaryFailure("网络异常或超时: ${networkThrowable?.message}", networkThrowable)
+                } else {
+                    Log.w(TAG, "[PLAYBACK_RESOLVE][FAIL] exception for songId=${song.id}: ${networkThrowable?.message}")
+                    ResolveResult.Failed("解析异常: ${networkThrowable?.message}", networkThrowable)
+                }
+            }
+            Log.w(TAG, "[PLAYBACK_RESOLVE][NO_SOURCE] cannot resolve playable url for songId=${song.id}, title=${song.title}")
+            return ResolveResult.NoSource("全网未检索到该歌曲可用音源")
         }
 
-        val parsedUri = Uri.parse(resolvedUrl)
+        val parsedUri = Uri.parse(finalUrl)
         if (!isPlayableUri(parsedUri)) {
-            Log.e(TAG, "[PLAYBACK_RESOLVE][FATAL] resolved url is still not playable: $resolvedUrl")
-            return@withContext null
+            Log.e(TAG, "[PLAYBACK_RESOLVE][FATAL] resolved url is still not playable: $finalUrl")
+            return ResolveResult.Failed("解析出的直链格式不支持: $finalUrl")
         }
-
 
         val source = song.sourcePath.removePrefix("online://").substringBefore("/")
         val stream = PlayableStream(
@@ -128,15 +184,37 @@ class PlayableMediaItemResolver @Inject constructor(
 
         streamCache.put(song, stream)
         Log.i(TAG, "[PLAYBACK_RESOLVE][SUCCESS] songId=${song.id}, title=${song.title}, uri=${stream.playableUri}")
-        stream
+        return ResolveResult.Success(stream)
+    }
+
+    /**
+     * 将业务歌曲解析为 [PlayableStream]。
+     */
+    suspend fun resolveStream(song: Song, bypassCache: Boolean = false): PlayableStream? {
+        return when (val res = resolveStreamResult(song, bypassCache)) {
+            is ResolveResult.Success -> res.stream
+            else -> null
+        }
+    }
+
+    /**
+     * 将业务歌曲构造成严格合格的 [MediaItem] 与具体的 [ResolveResult]。
+     */
+    suspend fun buildPlayableMediaItemWithResult(song: Song, bypassCache: Boolean = false): Pair<MediaItem?, ResolveResult> {
+        val result = resolveStreamResult(song, bypassCache)
+        if (result is ResolveResult.Success) {
+            val item = buildPlayableMediaItemFromStream(song, result.stream)
+            return Pair(item, result)
+        }
+        return Pair(null, result)
     }
 
     /**
      * 将业务歌曲构造成严格合格的 [MediaItem]。
      * 若歌曲未就绪且解析失败，坚决返回 null，绝对禁止假地址入队。
      */
-    suspend fun buildPlayableMediaItem(song: Song): MediaItem? {
-        val stream = resolveStream(song) ?: return null
+    suspend fun buildPlayableMediaItem(song: Song, bypassCache: Boolean = false): MediaItem? {
+        val stream = resolveStream(song, bypassCache) ?: return null
         return buildPlayableMediaItemFromStream(song, stream)
     }
 

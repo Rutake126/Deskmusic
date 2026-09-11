@@ -14,10 +14,14 @@ enum class RecoveryAction {
  * 音源解析或播放失败的原因分类。
  */
 sealed interface ResolveFailureCause {
-    data object HttpForbidden : ResolveFailureCause // 403 过期
+    data class StaleUrl(val url: String? = null, val statusCode: Int? = null) : ResolveFailureCause // 结合 URL 签名特征与缓存判断的直链过期
+    data class NetworkTemporary(val message: String? = null, val cause: Throwable? = null) : ResolveFailureCause // 临时网络抖动/DNS/连接重置
+    data class ServerError(val statusCode: Int? = null, val message: String? = null) : ResolveFailureCause // 5xx 服务器异常
+    data object HttpForbidden : ResolveFailureCause // 403 明确权限拒绝
     data object RateLimited : ResolveFailureCause   // 429 限流
-    data object NotFound : ResolveFailureCause      // 404 资源下架/未找到
-    data object NoCopyright : ResolveFailureCause   // 无版权
+    data object NotFound : ResolveFailureCause      // 404 资源下架/全网无源
+    data object NoCopyright : ResolveFailureCause   // 明确无版权
     data class NetworkTimeout(val message: String? = null) : ResolveFailureCause
+    data class DecoderError(val message: String? = null, val cause: Throwable? = null) : ResolveFailureCause
     data class Unknown(val throwable: Throwable? = null) : ResolveFailureCause
 }

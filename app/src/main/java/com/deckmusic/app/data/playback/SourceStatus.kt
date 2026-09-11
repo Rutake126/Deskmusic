@@ -4,12 +4,14 @@ package com.deckmusic.app.data.playback
  * 音源健康与可用性状态枚举。
  */
 enum class SourceStatus {
-    UNKNOWN,        // 尚未检测（初始状态）
-    CHECKING,       // 正在异步检测中
-    AVAILABLE,      // 有可用音源（本地文件或已验证的在线物理直链）
-    UNAVAILABLE,    // 当前无可用音源（404/403/版权下架/解析为空）
-    EXPIRED,        // 音源直链或冷却期已过期
-    ERROR,          // 网络超时或其他获取异常
+    UNKNOWN,         // 尚未检测（初始状态）
+    CHECKING,        // 正在异步检测中
+    AVAILABLE,       // 有可用音源（本地文件或已验证的在线物理直链）
+    TEMPORARY_ERROR, // 临时异常（网络超时、DNS、5xx、后台探测临时失败等，不进入 30 分钟冷却）
+    STALE_URL,       // 直链已失效（需要清除缓存重新解析）
+    UNAVAILABLE,     // 确认无可用音源（全网版权下架/明确不存在），进入 30 分钟冷却
+    EXPIRED,         // 音源直链或冷却期已过期
+    ERROR,           // 历史通用异常状态（兼容保留）
 }
 
 /**
@@ -31,8 +33,10 @@ data class SongSourceInfo(
     val isLocal: Boolean = false,
 ) {
     companion object {
-        // 默认不可用状态冷却时间为 30 分钟。超过此时间允许重新探测，杜绝“永久写死无音源”
+        // 默认不可用状态冷却时间为 30 分钟。仅用于明确确认无音源（UNAVAILABLE）
         const val DEFAULT_UNAVAILABLE_COOLDOWN_MS = 30 * 60 * 1000L
+        // 临时错误冷却时间为 15 秒（防止毫秒级密集死循环，但绝不长期拉黑）
+        const val DEFAULT_TEMPORARY_COOLDOWN_MS = 15 * 1000L
     }
 
     /**
@@ -42,22 +46,34 @@ data class SongSourceInfo(
         if (isLocal) return false
         if (status == SourceStatus.AVAILABLE) return false
         if (checkedAt <= 0L) return true
-        return (System.currentTimeMillis() - checkedAt) > cooldownMs
+        val effectiveCooldown = when (status) {
+            SourceStatus.TEMPORARY_ERROR, SourceStatus.ERROR -> DEFAULT_TEMPORARY_COOLDOWN_MS
+            SourceStatus.UNAVAILABLE -> cooldownMs
+            else -> 0L
+        }
+        return (System.currentTimeMillis() - checkedAt) > effectiveCooldown
     }
 
     /**
-     * 判断当前歌曲是否判定为可播放。
-     * - 本地歌曲永远可播放。
-     * - AVAILABLE 永远可播放。
-     * - UNKNOWN / CHECKING 允许尝试播放（初次进入）。
-     * - UNAVAILABLE / ERROR 且在冷却期内判定为不可播放。
+     * 判断当前歌曲是否为已知明确不可用（用于自动跳歌过滤）。
+     * - 本地歌曲永远不是 UNAVAILABLE。
+     * - 仅当明确确认为 UNAVAILABLE 且在冷却期内时返回 true。
      */
-    fun isPlayable(): Boolean {
-        if (isLocal) return true
-        if (status == SourceStatus.AVAILABLE) return true
-        if (status == SourceStatus.UNAVAILABLE || status == SourceStatus.ERROR) {
-            return isExpired()
+    fun isKnownUnavailable(cooldownMs: Long = DEFAULT_UNAVAILABLE_COOLDOWN_MS): Boolean {
+        if (isLocal) return false
+        if (status == SourceStatus.UNAVAILABLE) {
+            return !isExpired(cooldownMs)
         }
-        return true
+        return false
     }
+
+    /**
+     * 判断当前歌曲是否允许尝试播放（非已知明确不可用即允许尝试）。
+     */
+    fun canAttemptPlayback(): Boolean = !isKnownUnavailable()
+
+    /**
+     * 兼容保留历史方法，指向 [canAttemptPlayback]。
+     */
+    fun isPlayable(): Boolean = canAttemptPlayback()
 }

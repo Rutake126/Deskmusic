@@ -69,7 +69,7 @@ class SourceHealthManagerTest {
             source = "tx",
             isLocal = false,
         )
-        coEvery { playableResolver.resolveStream(onlineSong) } returns stream
+        coEvery { playableResolver.resolveStreamResult(onlineSong, any()) } returns ResolveResult.Success(stream)
 
         val status = manager.probeSong(onlineSong)
         assertEquals(SourceStatus.AVAILABLE, status)
@@ -78,16 +78,17 @@ class SourceHealthManagerTest {
     }
 
     @Test
-    fun `test failed probe marks UNAVAILABLE and makes song unplayable`() = runTest(testDispatcher) {
+    fun `test failed probe marks TEMPORARY_ERROR and allows playback attempt`() = runTest(testDispatcher) {
         val manager = SourceHealthManager(playableResolver, testDispatcher)
         val onlineSong = createSong(4, isLocal = false)
 
-        coEvery { playableResolver.resolveStream(onlineSong) } returns null
+        coEvery { playableResolver.resolveStreamResult(onlineSong, any()) } returns ResolveResult.NoSource("No playable stream")
 
         val status = manager.probeSong(onlineSong)
-        assertEquals(SourceStatus.UNAVAILABLE, status)
-        assertEquals(SourceStatus.UNAVAILABLE, manager.getStatus(onlineSong))
-        assertFalse(manager.isPlayable(onlineSong))
+        assertEquals(SourceStatus.TEMPORARY_ERROR, status)
+        assertEquals(SourceStatus.TEMPORARY_ERROR, manager.getStatus(onlineSong))
+        // 核心准则：后台探测失败绝不拉黑，必须允许后续播放尝试
+        assertTrue(manager.isPlayable(onlineSong))
     }
 
     @Test

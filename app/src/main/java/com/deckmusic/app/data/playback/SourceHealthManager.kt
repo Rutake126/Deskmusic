@@ -59,19 +59,28 @@ class SourceHealthManager @Inject constructor(
     }
 
     /**
-     * 判断歌曲是否可播放。
-     * - 本地歌曲直接返回 true
-     * - 已探测 AVAILABLE 返回 true
-     * - UNKNOWN / CHECKING 允许尝试
-     * - UNAVAILABLE / ERROR 且处于冷却期内返回 false
+     * 判断歌曲是否为已知明确不可用（用于切歌自动跳过判定）。
+     * - 本地歌曲直接返回 false（永不跳过）
+     * - 明确处于 UNAVAILABLE 且冷却期未过返回 true（应该跳过）
+     * - 其余 UNKNOWN、CHECKING、TEMPORARY_ERROR 等均返回 false（允许尝试解析）
      */
-    fun isPlayable(song: Song): Boolean {
+    fun isKnownUnavailable(song: Song): Boolean {
         val isLocal = !song.sourcePath.startsWith("online://")
-        if (isLocal) return true
+        if (isLocal) return false
 
-        val info = _sourceStatuses.value[song.id] ?: return true
-        return info.isPlayable()
+        val info = _sourceStatuses.value[song.id] ?: return false
+        return info.isKnownUnavailable()
     }
+
+    /**
+     * 判断歌曲是否允许尝试播放（非已知明确不可用即允许尝试）。
+     */
+    fun canAttemptPlayback(song: Song): Boolean = !isKnownUnavailable(song)
+
+    /**
+     * 兼容保留历史方法，指向 [canAttemptPlayback]。
+     */
+    fun isPlayable(song: Song): Boolean = canAttemptPlayback(song)
 
     /**
      * 单曲主动探测音源。
@@ -95,35 +104,59 @@ class SourceHealthManager @Inject constructor(
         return probeSemaphore.withPermit {
             try {
                 Log.d(TAG, "[PROBE_START] probing songId=${song.id}, title=${song.title}")
-                val stream = playableResolver.resolveStream(song)
-                if (stream != null && PlayableMediaItemResolver.isPlayableUri(stream.playableUri)) {
-                    Log.i(TAG, "[PROBE_SUCCESS] songId=${song.id}, title=${song.title}, uri=${stream.playableUri}")
-                    updateInfo(
-                        songId = song.id,
-                        status = SourceStatus.AVAILABLE,
-                        sourceUrl = stream.playableUri.toString(),
-                        isLocal = false,
-                    )
-                    SourceStatus.AVAILABLE
-                } else {
-                    Log.w(TAG, "[PROBE_UNAVAILABLE] songId=${song.id}, title=${song.title}")
-                    updateInfo(
-                        songId = song.id,
-                        status = SourceStatus.UNAVAILABLE,
-                        failReason = "No playable stream returned",
-                        isLocal = false,
-                    )
-                    SourceStatus.UNAVAILABLE
+                val res = playableResolver.resolveStreamResult(song, bypassCache = force)
+                when (res) {
+                    is ResolveResult.Success -> {
+                        Log.i(TAG, "[PROBE_SUCCESS] songId=${song.id}, title=${song.title}, uri=${res.stream.playableUri}")
+                        updateInfo(
+                            songId = song.id,
+                            status = SourceStatus.AVAILABLE,
+                            sourceUrl = res.stream.playableUri.toString(),
+                            isLocal = false,
+                        )
+                        SourceStatus.AVAILABLE
+                    }
+                    is ResolveResult.NoSource -> {
+                        // 降权：后台预探测不作为权威无源依据，仅标记 TEMPORARY_ERROR，严禁标记 30 分钟冷却的 UNAVAILABLE
+                        Log.w(TAG, "[PROBE_INCONCLUSIVE] songId=${song.id}, title=${song.title}, reason=${res.reason}")
+                        updateInfo(
+                            songId = song.id,
+                            status = SourceStatus.TEMPORARY_ERROR,
+                            failReason = res.reason,
+                            isLocal = false,
+                        )
+                        SourceStatus.TEMPORARY_ERROR
+                    }
+                    is ResolveResult.TemporaryFailure -> {
+                        Log.w(TAG, "[PROBE_TEMP_FAIL] songId=${song.id}, title=${song.title}, msg=${res.message}")
+                        updateInfo(
+                            songId = song.id,
+                            status = SourceStatus.TEMPORARY_ERROR,
+                            failReason = res.message,
+                            isLocal = false,
+                        )
+                        SourceStatus.TEMPORARY_ERROR
+                    }
+                    else -> {
+                        Log.w(TAG, "[PROBE_OTHER_FAIL] songId=${song.id}, title=${song.title}")
+                        updateInfo(
+                            songId = song.id,
+                            status = SourceStatus.TEMPORARY_ERROR,
+                            failReason = "Probe inconclusive",
+                            isLocal = false,
+                        )
+                        SourceStatus.TEMPORARY_ERROR
+                    }
                 }
             } catch (t: Throwable) {
                 Log.e(TAG, "[PROBE_ERROR] songId=${song.id}, title=${song.title}", t)
                 updateInfo(
                     songId = song.id,
-                    status = SourceStatus.ERROR,
+                    status = SourceStatus.TEMPORARY_ERROR,
                     failReason = t.message ?: "Unknown error",
                     isLocal = false,
                 )
-                SourceStatus.ERROR
+                SourceStatus.TEMPORARY_ERROR
             }
         }
     }
@@ -147,7 +180,7 @@ class SourceHealthManager @Inject constructor(
     }
 
     /**
-     * 标记指定歌曲为不可用（如 ExoPlayer 播放抛错或多源解析失败时调用）。
+     * 标记指定歌曲为不可用（仅在明确确认无版权、无资源时进入 30 分钟冷却）。
      */
     fun markUnavailable(songId: Long, reason: String) {
         managerScope.launch {
@@ -159,6 +192,33 @@ class SourceHealthManager @Inject constructor(
                 isLocal = false,
             )
             Log.w(TAG, "[MARK_UNAVAILABLE] songId=$songId, reason=$reason")
+        }
+    }
+
+    /**
+     * 标记指定歌曲为临时异常（如超时、5xx、DNS 等，不进入 30 分钟长期冷却）。
+     */
+    fun markTemporaryError(songId: Long, reason: String) {
+        updateInfo(
+            songId = songId,
+            status = SourceStatus.TEMPORARY_ERROR,
+            failReason = reason,
+            isLocal = false,
+        )
+        Log.w(TAG, "[MARK_TEMPORARY_ERROR] songId=$songId, reason=$reason")
+    }
+
+    /**
+     * 用户主动点播时强制突破负缓存并刷新音源健康状态。
+     * 彻底清除历史 UNAVAILABLE 记录并驱逐可能过期的 URL 缓存。
+     */
+    fun forceRefreshSource(songId: Long) {
+        managerScope.launch {
+            playableResolver.invalidateCache(songId)
+            _sourceStatuses.update { current ->
+                current - songId
+            }
+            Log.i(TAG, "[FORCE_REFRESH] Cleared health status and cache for songId=$songId")
         }
     }
 

@@ -21,4 +21,22 @@ interface PlaybackEngine {
     suspend fun stop()
     suspend fun setVolume(volume: Float)
     suspend fun retryCurrentSource(plan: PlaybackPlan)
+
+    /**
+     * Gapless 自然 TrackTransition 同步通知。
+     *
+     * 语义：ExoPlayer 已通过滑动窗口自然从上一首 transition 到下一首，
+     * [PlaybackCoordinatorImpl] 已接受并递增了 [PlaybackCoordinatorImpl.currentGeneration]。
+     * Engine 必须立即将其内部 [activeRequest] 同步为 [newGeneration] / [newRequestId]，
+     * 确保后续 [PlaybackEvent.PhysicalPositionUpdated] 携带的 generation 与
+     * Coordinator 的 currentGeneration 严格一致，使 position 更新不再被丢弃。
+     *
+     * 严禁在主动切歌路径（[executePlan]）中调用此方法；
+     * 仅供 Coordinator 处理 [PlaybackEvent.TrackTransitioned] 后使用。
+     *
+     * @param newGeneration 已递增后的 Coordinator currentGeneration
+     * @param newRequestId  已递增后的 Coordinator currentRequestId
+     * @param newSongId     新当前歌曲的业务 ID
+     */
+    suspend fun syncGaplessTransition(newGeneration: Long, newRequestId: Long, newSongId: Long)
 }

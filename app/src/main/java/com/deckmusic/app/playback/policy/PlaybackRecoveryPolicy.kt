@@ -16,6 +16,7 @@ class PlaybackRecoveryPolicy(
 ) {
     private var consecutiveSkips: Int = 0
     private var retryCountForCurrentSong: Int = 0
+    private var reResolveCountForCurrentSong: Int = 0
     private var lastFailedSongId: Long? = null
 
     val currentSkips: Int get() = consecutiveSkips
@@ -26,16 +27,23 @@ class PlaybackRecoveryPolicy(
     fun onPlaybackSuccess(songId: Long) {
         consecutiveSkips = 0
         retryCountForCurrentSong = 0
+        reResolveCountForCurrentSong = 0
         lastFailedSongId = null
     }
 
     /**
      * 评估失败原因并决定下一步的恢复动作。
+     *
+     * 核心规则：
+     * 1. [ResolveFailureCause.StaleUrl] 最多只允许重新解析恢复 1 次。新 URL 若依然失败，坚决停止恢复，避免死循环。
+     * 2. 临时网络抖动 [ResolveFailureCause.NetworkTemporary] / [ResolveFailureCause.NetworkTimeout] 最多允许短暂重试 1 次。
+     * 3. 明确无源 [ResolveFailureCause.NotFound] / [ResolveFailureCause.NoCopyright] 直接跳过，不盲目重试。
      */
     fun evaluate(song: Song, cause: ResolveFailureCause): RecoveryDecision {
         if (lastFailedSongId != song.id) {
             lastFailedSongId = song.id
             retryCountForCurrentSong = 0
+            reResolveCountForCurrentSong = 0
         }
 
         // 检查熔断条件
@@ -48,6 +56,18 @@ class PlaybackRecoveryPolicy(
         }
 
         return when (cause) {
+            is ResolveFailureCause.StaleUrl -> {
+                if (reResolveCountForCurrentSong == 0) {
+                    reResolveCountForCurrentSong++
+                    RecoveryDecision(
+                        action = RecoveryAction.RETRY_SAME_SOURCE,
+                        consecutiveSkips = consecutiveSkips,
+                    )
+                } else {
+                    markSkipAndDecide(song, "《${song.title}》音源链接已失效，已自动为您跳过")
+                }
+            }
+
             is ResolveFailureCause.HttpForbidden -> {
                 if (retryCountForCurrentSong == 0) {
                     retryCountForCurrentSong++
@@ -57,6 +77,31 @@ class PlaybackRecoveryPolicy(
                     )
                 } else {
                     markSkipAndDecide(song, "《${song.title}》音源链接已失效，已自动为您跳过")
+                }
+            }
+
+            is ResolveFailureCause.NetworkTimeout,
+            is ResolveFailureCause.NetworkTemporary -> {
+                if (retryCountForCurrentSong == 0) {
+                    retryCountForCurrentSong++
+                    RecoveryDecision(
+                        action = RecoveryAction.RETRY_SAME_SOURCE,
+                        consecutiveSkips = consecutiveSkips,
+                    )
+                } else {
+                    markSkipAndDecide(song, "《${song.title}》网络连接异常，已为您跳过")
+                }
+            }
+
+            is ResolveFailureCause.ServerError -> {
+                if (retryCountForCurrentSong == 0) {
+                    retryCountForCurrentSong++
+                    RecoveryDecision(
+                        action = RecoveryAction.RETRY_SAME_SOURCE,
+                        consecutiveSkips = consecutiveSkips,
+                    )
+                } else {
+                    markSkipAndDecide(song, "《${song.title}》音源服务器异常，已为您跳过")
                 }
             }
 
@@ -74,16 +119,8 @@ class PlaybackRecoveryPolicy(
                 }
             }
 
-            is ResolveFailureCause.NetworkTimeout -> {
-                if (retryCountForCurrentSong == 0) {
-                    retryCountForCurrentSong++
-                    RecoveryDecision(
-                        action = RecoveryAction.RETRY_SAME_SOURCE,
-                        consecutiveSkips = consecutiveSkips,
-                    )
-                } else {
-                    markSkipAndDecide(song, "《${song.title}》网络连接超时，已为您跳过")
-                }
+            is ResolveFailureCause.DecoderError -> {
+                markSkipAndDecide(song, "《${song.title}》音频格式不支持，已为您跳过")
             }
 
             is ResolveFailureCause.Unknown -> {
@@ -114,6 +151,7 @@ class PlaybackRecoveryPolicy(
     fun reset() {
         consecutiveSkips = 0
         retryCountForCurrentSong = 0
+        reResolveCountForCurrentSong = 0
         lastFailedSongId = null
     }
 }
