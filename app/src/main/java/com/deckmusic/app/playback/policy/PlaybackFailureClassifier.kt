@@ -73,6 +73,11 @@ object PlaybackFailureClassifier {
             depth++
         }
 
+        val uriDomain = currentPlayableUri?.substringBefore("?")?.substringAfter("://")?.substringBefore("/") ?: "unknown"
+        val classifyLog = "[PlaybackClassifier] uriDomain=$uriDomain, responseCode=$responseCode, errorCode=${error.errorCodeName}, isNetworkTimeout=$isNetworkTimeout, isDnsOrConnect=$isDnsOrConnect, isFromCache=$isFromCache"
+        android.util.Log.w("PlaybackClassifier", classifyLog)
+        try { com.deckmusic.app.util.AppLogCollector.append("PlaybackClassifier", classifyLog) } catch (_: Throwable) {}
+
         if (isNetworkTimeout) {
             return ResolveFailureCause.NetworkTimeout(error.message)
         }

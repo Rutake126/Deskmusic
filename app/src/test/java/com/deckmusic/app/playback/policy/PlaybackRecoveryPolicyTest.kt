@@ -6,6 +6,7 @@ import com.deckmusic.app.playback.model.RecoveryAction
 import com.deckmusic.app.playback.model.ResolveFailureCause
 import io.mockk.mockk
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Test
 
 class PlaybackRecoveryPolicyTest {
@@ -86,5 +87,22 @@ class PlaybackRecoveryPolicyTest {
         // Now success occurs
         policy.onPlaybackSuccess(2)
         assertEquals(0, policy.currentSkips)
+    }
+
+    @Test
+    fun `test PlaybackUnavailable switches provider once then skips with custom message not network error`() {
+        val policy = PlaybackRecoveryPolicy(maxConsecutiveSkips = 5)
+        val song = createSong(200, "十里平湖霜满天")
+
+        val d1 = policy.evaluate(song, ResolveFailureCause.PlaybackUnavailable("All VKey candidates returned empty purl"))
+        assertEquals(RecoveryAction.SWITCH_PROVIDER, d1.action)
+        assertEquals(null, d1.hintMessage)
+        assertEquals(0, policy.currentSkips)
+
+        val d2 = policy.evaluate(song, ResolveFailureCause.PlaybackUnavailable("All VKey candidates returned empty purl"))
+        assertEquals(RecoveryAction.SKIP_TO_NEXT, d2.action)
+        assertEquals("《十里平湖霜满天》当前音源暂不可播，已为您跳过", d2.hintMessage)
+        assertFalse(d2.hintMessage?.contains("网络连接异常") == true, "Must not report network error")
+        assertEquals(1, policy.currentSkips)
     }
 }

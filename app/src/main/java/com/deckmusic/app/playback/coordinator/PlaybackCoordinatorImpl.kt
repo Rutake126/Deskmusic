@@ -85,6 +85,8 @@ class PlaybackCoordinatorImpl @Inject constructor(
     private var currentGeneration: Long = 0L
     private var currentRequestId: Long = 0L
     private var activeTargetSongId: Long? = null
+    // 环形切歌防死循环保护集
+    private val failedSkipSongIds = mutableSetOf<Long>()
 
     // 300ms 外设与高频按键防抖
     private var lastNavIntentTimeMs: Long = 0L
@@ -174,12 +176,13 @@ class PlaybackCoordinatorImpl @Inject constructor(
         when (intent) {
             is PlaybackIntent.PlayQueue -> {
                 currentGeneration++
+                failedSkipSongIds.clear()
                 val initialTarget = intent.queue.getOrNull(intent.startIndex)
                 if (initialTarget != null) {
                     // 用户明确点击目标歌曲，最高优先级：强制突破负缓存并驱逐可能失效的 URL 缓存
                     sourceHealthManager.forceRefreshSource(initialTarget.id)
                 }
-                sourceHealthManager.probeQueue(intent.queue)
+                sourceHealthManager.probeQueue(intent.queue, startIndex = intent.startIndex)
                 var targetSong = queue.setQueue(intent.queue, intent.startIndex)
                 if (targetSong != null && sourceHealthManager.isKnownUnavailable(targetSong)) {
                     val nextPlayable = queue.next { sourceHealthManager.canAttemptPlayback(it) }
@@ -197,9 +200,10 @@ class PlaybackCoordinatorImpl @Inject constructor(
 
             is PlaybackIntent.PlaySong -> {
                 currentGeneration++
+                failedSkipSongIds.clear()
                 // 用户明确点播单曲，最高优先级：强制突破负缓存并重新解析
                 sourceHealthManager.forceRefreshSource(intent.song.id)
-                sourceHealthManager.probeQueue(listOf(intent.song))
+                sourceHealthManager.probeQueue(listOf(intent.song), startIndex = 0)
                 val targetSong = queue.playSong(intent.song)
                 recoveryPolicy.reset()
                 _state.update { it.copy(errorMessage = null, skippedSongsHint = null) }
@@ -463,6 +467,10 @@ class PlaybackCoordinatorImpl @Inject constructor(
                         // 仅当明确无源或无版权时，标记 UNAVAILABLE（30分钟冷却）
                         sourceHealthManager.markUnavailable(event.song.id, event.cause.toString())
                     }
+                    is com.deckmusic.app.playback.model.ResolveFailureCause.HttpForbidden -> {
+                        // 权限或鉴权受限 (如 104003)，标记 PERMISSION_DENIED，绝不进入 30 分钟无源冷却
+                        sourceHealthManager.markPermissionDenied(event.song.id, event.cause.toString())
+                    }
                     is com.deckmusic.app.playback.model.ResolveFailureCause.StaleUrl -> {
                         // 判定为直链失效，标记临时状态并驱动后续重试
                         sourceHealthManager.markTemporaryError(event.song.id, "Stale URL")
@@ -563,6 +571,7 @@ class PlaybackCoordinatorImpl @Inject constructor(
                 skippedSongsHint = null,
                 positionMs = 0L,
                 bufferedPositionMs = 0L,
+                isPlaying = false,
             )
         }
 
@@ -624,13 +633,16 @@ class PlaybackCoordinatorImpl @Inject constructor(
                 if (decision.hintMessage != null) {
                     _state.update { it.copy(skippedSongsHint = decision.hintMessage) }
                 }
+                failedSkipSongIds.add(event.song.id)
                 transitionStatus(PlaybackStatus.Switching)
                 currentGeneration++
-                val nextSong = queue.next { sourceHealthManager.canAttemptPlayback(it) }
+                val nextSong = queue.next { it.id !in failedSkipSongIds && sourceHealthManager.canAttemptPlayback(it) }
                 if (nextSong != null) {
                     dispatchPlayPlan(nextSong, caller = "SKIP_TO_NEXT")
                 } else {
+                    Log.w(TAG, "[SKIP_EXHAUSTED] All candidates in current queue cycle have been attempted, stopping skip loop")
                     transitionStatus(PlaybackStatus.Completed)
+                    _state.update { it.copy(skippedSongsHint = "当前队列中的在线歌曲暂无可播源，已停止切歌") }
                 }
             }
 

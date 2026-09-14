@@ -62,7 +62,7 @@ class OnlinePrefetchManager @Inject constructor(
         currentPrefetchSongId = nextSong.id
         prefetchJob = prefetchScope.launch {
             Log.d(TAG, "[PLAYBACK_PREFETCH] start generation=$generation, nextIndex=$nextIndex, song=${nextSong.title} (id=${nextSong.id})")
-            val stream = resolver.resolveStream(nextSong)
+            val stream = resolver.resolveStream(nextSong, caller = "PRELOAD")
             ensureActive()
 
             if (stream != null && PlayableMediaItemResolver.isPlayableUri(stream.playableUri)) {

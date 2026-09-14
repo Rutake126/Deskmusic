@@ -1117,6 +1117,10 @@ private fun ThirdPartyPlatformsSettingsPage(
         if (result.resultCode == Activity.RESULT_OK) {
             val cookiesJson = result.data?.getStringExtra(ProviderWebLoginActivity.EXTRA_COOKIES_JSON)
             val platformName = result.data?.getStringExtra(ProviderWebLoginActivity.EXTRA_PLATFORM)
+            val sessionId = result.data?.getStringExtra(ProviderWebLoginActivity.EXTRA_SESSION_ID)
+            if (!sessionId.isNullOrBlank()) {
+                com.deckmusic.app.data.source.provider.account.QQLoginDiagnostics.setSessionId(sessionId)
+            }
             if (!cookiesJson.isNullOrBlank() && !platformName.isNullOrBlank()) {
                 val platform = runCatching { OnlinePlatform.valueOf(platformName) }.getOrNull()
                 if (platform != null) {

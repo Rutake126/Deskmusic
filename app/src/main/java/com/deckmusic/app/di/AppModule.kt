@@ -119,4 +119,8 @@ object AppModule {
             ),
             produceFile = { context.preferencesDataStoreFile("deckmusic") },
         )
+
+    @Provides
+    @Singleton
+    fun provideQQSignProvider(impl: com.deckmusic.app.data.source.provider.codec.LegacyQQSignProvider): com.deckmusic.app.data.source.provider.codec.QQSignProvider = impl
 }

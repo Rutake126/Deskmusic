@@ -72,8 +72,7 @@ class OnlineProviderManager @Inject constructor(
                 netease.resolveStream(id)
             }
             sourcePath.startsWith("online://qq/") -> {
-                val mid = sourcePath.removePrefix("online://qq/").substringBefore("?")
-                qqMusic.resolveStream(mid)
+                qqMusic.resolveStream(sourcePath)
             }
             sourcePath.startsWith("online://bilibili/") -> {
                 val bvid = sourcePath.removePrefix("online://bilibili/").substringBefore("?")

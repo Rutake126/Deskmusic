@@ -667,6 +667,32 @@ class PlaybackCoordinatorTest {
         advanceUntilIdle()
         assertEquals(PlaybackStatus.Playing, coordinator.state.value.status)
     }
+
+    @Test
+    fun `regression G - track switching resets isPlaying to false during transition`() = runTest(testDispatcher) {
+        val coordinator = createCoordinator()
+        val songs = listOf(createSong(1, "Song 1"), createSong(2, "Song 2"))
+        coordinator.handleIntent(PlaybackIntent.PlayQueue(songs, 0))
+        advanceUntilIdle()
+
+        // 模拟第 1 首开始发声播放
+        engineEvents.emit(PlaybackEvent.IsPlayingChanged(true))
+        advanceUntilIdle()
+        assertEquals(true, coordinator.state.value.isPlaying)
+
+        // 用户切换到第 2 首
+        coordinator.handleIntent(PlaybackIntent.PlaySong(songs[1]))
+        advanceUntilIdle()
+
+        // 切歌过渡期间 isPlaying 必须被立即重置为 false，杜绝 UI 误显播放中
+        assertEquals(false, coordinator.state.value.isPlaying)
+        assertEquals(2L, coordinator.state.value.currentSong?.id)
+
+        // 直到底层真正发声播放第 2 首
+        engineEvents.emit(PlaybackEvent.IsPlayingChanged(true))
+        advanceUntilIdle()
+        assertEquals(true, coordinator.state.value.isPlaying)
+    }
 }
 
 

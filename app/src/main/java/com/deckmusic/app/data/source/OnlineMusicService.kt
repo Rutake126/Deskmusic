@@ -223,7 +223,7 @@ class OnlineMusicService @Inject constructor(
 
                 val streamUrl = SourceResolver.resolveUrl("wy", id.toString())
                 val fakeId = -Math.abs(("wy_$id").hashCode().toLong()).coerceAtLeast(1L)
-                val sourcePath = if (isFree) "online://netease/$id?free=1" else "online://netease/$id"
+                val sourcePath = if (isFree) "online://netease/$id?free=1" else "online://netease/$id?vip=1"
 
                 list.add(
                     Song(

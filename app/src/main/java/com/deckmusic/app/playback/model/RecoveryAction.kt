@@ -23,5 +23,7 @@ sealed interface ResolveFailureCause {
     data object NoCopyright : ResolveFailureCause   // 明确无版权
     data class NetworkTimeout(val message: String? = null) : ResolveFailureCause
     data class DecoderError(val message: String? = null, val cause: Throwable? = null) : ResolveFailureCause
+    data class PlaybackUnavailable(val message: String? = null) : ResolveFailureCause // 业务层未返回有效播放直链或音源暂不可播
     data class Unknown(val throwable: Throwable? = null) : ResolveFailureCause
 }
+

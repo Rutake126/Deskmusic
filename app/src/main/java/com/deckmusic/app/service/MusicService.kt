@@ -2,6 +2,7 @@ package com.deckmusic.app.service
 
 import android.content.Context
 import android.media.AudioManager
+import android.util.Log
 import androidx.core.content.ContextCompat
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
@@ -84,9 +85,16 @@ class MusicService : MediaSessionService() {
             object : androidx.media3.datasource.HttpDataSource by httpDataSource {
                 override fun open(dataSpec: androidx.media3.datasource.DataSpec): Long {
                     val uriStr = dataSpec.uri.toString().lowercase()
+                    val host = dataSpec.uri.host?.lowercase().orEmpty()
                     val modifiedSpec = if (uriStr.contains("bili") || uriStr.contains("hdslb") || uriStr.contains("bilivideo")) {
                         val headers = dataSpec.httpRequestHeaders.toMutableMap()
                         headers["Referer"] = "https://www.bilibili.com/"
+                        headers["User-Agent"] = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
+                        dataSpec.buildUpon().setHttpRequestHeaders(headers).build()
+                    } else if (host.contains("stream.qqmusic.qq.com") || host.contains("music.tc.qq.com") || host.contains("aqqmusic.tc.qq.com")) {
+                        // QQ 音乐音频流 CDN：移除可能触发防盗链 403 的 Referer，保证 Range 分片请求正常通过
+                        val headers = dataSpec.httpRequestHeaders.toMutableMap()
+                        headers.remove("Referer")
                         headers["User-Agent"] = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
                         dataSpec.buildUpon().setHttpRequestHeaders(headers).build()
                     } else if (uriStr.contains("qq.com")) {
@@ -96,7 +104,24 @@ class MusicService : MediaSessionService() {
                     } else {
                         dataSpec
                     }
-                    return httpDataSource.open(modifiedSpec)
+                    val rangeHeader = modifiedSpec.httpRequestHeaders["Range"] ?: "none"
+                    val reqLog = "[ExoPlayerHttp][OPEN] host=$host, scheme=${dataSpec.uri.scheme}, range=$rangeHeader"
+                    Log.d("MusicService", reqLog)
+                    try {
+                        val bytes = httpDataSource.open(modifiedSpec)
+                        val respCode = httpDataSource.responseCode
+                        val contentType = httpDataSource.responseHeaders["Content-Type"]?.firstOrNull()
+                        val successLog = "[ExoPlayerHttp][SUCCESS] host=$host, respCode=$respCode, contentType=$contentType, bytes=$bytes"
+                        Log.i("MusicService", successLog)
+                        try { com.deckmusic.app.util.AppLogCollector.append("ExoPlayerHttp", successLog) } catch (_: Throwable) {}
+                        return bytes
+                    } catch (e: Exception) {
+                        val respCode = if (e is androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException) e.responseCode else -1
+                        val failLog = "[ExoPlayerHttp][FAIL] host=$host, respCode=$respCode, err=${e.message}"
+                        Log.e("MusicService", failLog, e)
+                        try { com.deckmusic.app.util.AppLogCollector.append("ExoPlayerHttp", failLog) } catch (_: Throwable) {}
+                        throw e
+                    }
                 }
             }
         }
@@ -129,7 +154,17 @@ class MusicService : MediaSessionService() {
                 })
             }
 
+        val sessionActivityPendingIntent = android.app.PendingIntent.getActivity(
+            this,
+            0,
+            android.content.Intent(this, com.deckmusic.app.MainActivity::class.java).apply {
+                flags = android.content.Intent.FLAG_ACTIVITY_SINGLE_TOP or android.content.Intent.FLAG_ACTIVITY_CLEAR_TOP
+            },
+            android.app.PendingIntent.FLAG_IMMUTABLE or android.app.PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+
         session = MediaSession.Builder(this, player)
+            .setSessionActivity(sessionActivityPendingIntent)
             .setCallback(object : MediaSession.Callback {
                 override fun onPlayerCommandRequest(
                     session: MediaSession,
@@ -184,6 +219,11 @@ class MusicService : MediaSessionService() {
                 )
                 val notification = mediaNotification.notification
                 val themeSettings = themeSettingsStore.settings.value
+
+                // 绑定点击通知卡片/封面进入软件的意图
+                if (notification.contentIntent == null && mediaSession.sessionActivity != null) {
+                    notification.contentIntent = mediaSession.sessionActivity
+                }
 
                 // 1. 锁屏播放控制：根据设置决定锁屏媒体通知可见性
                 notification.visibility = if (themeSettings.lockScreenEnabled) {

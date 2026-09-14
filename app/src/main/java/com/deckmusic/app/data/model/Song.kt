@@ -26,3 +26,14 @@ data class Song(
     val albumArtUri: Uri?,
     val sourcePath: String = "",
 )
+
+/**
+ * 判断歌曲是否为 VIP/付费/试听限制歌曲。
+ * 明确标记为 vip=1 的在线歌曲返回 true，其他（本地歌曲、标记 free=1 或普通未受限在线歌曲）返回 false。
+ */
+fun Song.isVipSong(): Boolean {
+    if (!sourcePath.startsWith("online://")) return false
+    if (sourcePath.contains("vip=1")) return true
+    return false
+}
+

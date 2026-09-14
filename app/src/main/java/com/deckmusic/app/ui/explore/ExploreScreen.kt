@@ -7,6 +7,8 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.ui.draw.alpha
+import com.deckmusic.app.data.model.isVipSong
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -179,6 +181,10 @@ fun ExploreScreen(
     ) { result ->
         if (result.resultCode == Activity.RESULT_OK) {
             val cookiesJson = result.data?.getStringExtra(ProviderWebLoginActivity.EXTRA_COOKIES_JSON)
+            val sessionId = result.data?.getStringExtra(ProviderWebLoginActivity.EXTRA_SESSION_ID)
+            if (!sessionId.isNullOrBlank()) {
+                com.deckmusic.app.data.source.provider.account.QQLoginDiagnostics.setSessionId(sessionId)
+            }
             if (!cookiesJson.isNullOrBlank()) {
                 viewModel.onLoginSuccess(cookiesJson)
                 Toast.makeText(context, "登录成功", Toast.LENGTH_SHORT).show()
@@ -248,7 +254,11 @@ fun ExploreScreen(
                     results = state.searchResults,
                     isSearching = state.isSearching,
                     errorMessage = state.searchError,
+                    isUserVip = state.isUserVip,
+                    hideVipSongs = state.hideVipSongs,
+                    onToggleHideVip = { viewModel.setHideVipSongs(!state.hideVipSongs) },
                     onPlaySong = { song -> viewModel.playSearchResult(song, playerViewModel) },
+                    onPlayAll = { viewModel.playAllSearchResults(playerViewModel) },
                     onBackToToplists = viewModel::clearSearch,
                     modifier = Modifier.fillMaxSize(),
                 )
@@ -724,19 +734,34 @@ private fun SongRowItem(
     song: Song,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    isVip: Boolean = song.isVipSong(),
+    isPlayable: Boolean = true,
+    onVipClick: (() -> Unit)? = null,
 ) {
+    val context = LocalContext.current
+    val actualPlayable = isPlayable
+    val actualVipClick = onVipClick ?: {
+        Toast.makeText(context, "该歌曲为 VIP 专享，开通或登录 VIP 账号后可收听", Toast.LENGTH_SHORT).show()
+    }
+
     Row(
         modifier = modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(12.dp))
-            .clickable(onClick = onClick)
+            .clickable {
+                if (actualPlayable) onClick() else actualVipClick()
+            }
             .padding(vertical = 6.dp, horizontal = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
             text = "$index",
             style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f),
+            color = if (actualPlayable) {
+                MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f)
+            } else {
+                MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.35f)
+            },
             modifier = Modifier.width(28.dp),
             textAlign = TextAlign.Center,
         )
@@ -748,7 +773,8 @@ private fun SongRowItem(
             modifier = Modifier
                 .size(42.dp)
                 .clip(RoundedCornerShape(8.dp))
-                .background(MaterialTheme.colorScheme.surfaceVariant),
+                .background(MaterialTheme.colorScheme.surfaceVariant)
+                .then(if (!actualPlayable) Modifier.alpha(0.45f) else Modifier),
             contentAlignment = Alignment.Center,
         ) {
             val imageRequest = rememberCoverImageRequest(song.albumArtUri)
@@ -780,19 +806,52 @@ private fun SongRowItem(
         Spacer(modifier = Modifier.width(10.dp))
 
         Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = song.title,
-                style = MaterialTheme.typography.bodyMedium,
-                fontWeight = FontWeight.Medium,
-                color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = song.title,
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.Medium,
+                    color = if (actualPlayable) {
+                        MaterialTheme.colorScheme.onSurface
+                    } else {
+                        MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f)
+                    },
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false),
+                )
+                if (isVip) {
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(4.dp))
+                            .background(
+                                if (actualPlayable) MaterialTheme.colorScheme.primaryContainer
+                                else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.8f)
+                            )
+                            .padding(horizontal = 4.dp, vertical = 1.dp),
+                    ) {
+                        Text(
+                            text = "VIP",
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontSize = 9.sp,
+                                fontWeight = FontWeight.Bold,
+                            ),
+                            color = if (actualPlayable) MaterialTheme.colorScheme.onPrimaryContainer
+                            else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
+                        )
+                    }
+                }
+            }
             Text(
                 text = listOfNotNull(song.artist.takeIf { it.isNotBlank() }, song.album.takeIf { it.isNotBlank() })
                     .joinToString(" · "),
                 style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                color = if (actualPlayable) {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.35f)
+                },
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -804,19 +863,25 @@ private fun SongRowItem(
             Text(
                 text = formatMmSs(song.durationMs),
                 style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
+                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = if (actualPlayable) 0.6f else 0.35f),
                 modifier = Modifier.padding(end = 4.dp),
             )
         }
 
         IconButton(
-            onClick = onClick,
+            onClick = {
+                if (actualPlayable) onClick() else actualVipClick()
+            },
             modifier = Modifier.size(32.dp),
         ) {
             Icon(
                 imageVector = Icons.Default.PlayArrow,
-                contentDescription = "播放",
-                tint = MaterialTheme.colorScheme.primary,
+                contentDescription = if (actualPlayable) "播放" else "VIP专享",
+                tint = if (actualPlayable) {
+                    MaterialTheme.colorScheme.primary
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.28f)
+                },
                 modifier = Modifier.size(20.dp),
             )
         }
@@ -831,7 +896,11 @@ private fun SearchResultsView(
     results: List<Song>,
     isSearching: Boolean,
     errorMessage: String?,
+    isUserVip: Boolean,
+    hideVipSongs: Boolean,
+    onToggleHideVip: () -> Unit,
     onPlaySong: (Song) -> Unit,
+    onPlayAll: () -> Unit,
     onBackToToplists: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -871,7 +940,42 @@ private fun SearchResultsView(
                 OutlinedButton(onClick = onBackToToplists) {
                     Text("返回推荐列表")
                 }
+            }
+        }
+        return
+    }
 
+    val context = LocalContext.current
+    val vipCount = remember(results) { results.count { it.isVipSong() } }
+    val displayedResults = remember(results, isUserVip, hideVipSongs) {
+        if (!isUserVip && hideVipSongs) {
+            results.filter { !it.isVipSong() }
+        } else {
+            results
+        }
+    }
+
+    if (results.isNotEmpty() && displayedResults.isEmpty()) {
+        Box(modifier = modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+                modifier = Modifier.padding(horizontal = 24.dp),
+            ) {
+                Text(
+                    text = "搜索到的 ${results.size} 首歌曲均为 VIP 专享，已根据设置默认隐藏。\n点击下方按钮可展开置灰查看。",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    OutlinedButton(onClick = onToggleHideVip) {
+                        Text("显示置灰歌曲")
+                    }
+                    OutlinedButton(onClick = onBackToToplists) {
+                        Text("返回推荐列表")
+                    }
+                }
             }
         }
         return
@@ -890,24 +994,58 @@ private fun SearchResultsView(
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
             Text(
-                text = "搜索结果 (${results.size} 首)",
+                text = if (!isUserVip && hideVipSongs && vipCount > 0) {
+                    "搜索结果 (${displayedResults.size}首/已隐藏${vipCount}首VIP)"
+                } else {
+                    "搜索结果 (${displayedResults.size} 首)"
+                },
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.onSurface,
             )
 
-            Text(
-                text = "返回榜单",
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.primary,
-                modifier = Modifier
-                    .clickable(
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = null,
-                        onClick = onBackToToplists,
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                if (!isUserVip && vipCount > 0) {
+                    Text(
+                        text = if (hideVipSongs) "显示置灰" else "仅看免费",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.12f))
+                            .clickable(onClick = onToggleHideVip)
+                            .padding(horizontal = 8.dp, vertical = 4.dp),
                     )
-                    .padding(vertical = 4.dp, horizontal = 4.dp),
-            )
+                }
+
+                if (displayedResults.isNotEmpty()) {
+                    Text(
+                        text = "全部播放",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier
+                            .clickable(onClick = onPlayAll)
+                            .padding(vertical = 4.dp, horizontal = 4.dp),
+                    )
+                }
+
+                Text(
+                    text = "返回榜单",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                            onClick = onBackToToplists,
+                        )
+                        .padding(vertical = 4.dp, horizontal = 4.dp),
+                )
+            }
         }
 
         HorizontalDivider(color = MaterialTheme.outlineVariantColor().copy(alpha = 0.4f))
@@ -919,11 +1057,18 @@ private fun SearchResultsView(
             contentPadding = PaddingValues(vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
-            itemsIndexed(results, key = { _, s -> s.id }) { index, song ->
+            itemsIndexed(displayedResults, key = { _, s -> s.id }) { index, song ->
+                val isVip = song.isVipSong()
+                val isPlayable = isUserVip || !isVip
                 SongRowItem(
                     index = index + 1,
                     song = song,
+                    isVip = isVip,
+                    isPlayable = isPlayable,
                     onClick = { onPlaySong(song) },
+                    onVipClick = {
+                        Toast.makeText(context, "该歌曲为 VIP 专享，开通或登录 VIP 账号后可收听", Toast.LENGTH_SHORT).show()
+                    },
                 )
             }
             item {

@@ -119,6 +119,18 @@ class PlaybackRecoveryPolicy(
                 }
             }
 
+            is ResolveFailureCause.PlaybackUnavailable -> {
+                if (retryCountForCurrentSong == 0) {
+                    retryCountForCurrentSong++
+                    RecoveryDecision(
+                        action = RecoveryAction.SWITCH_PROVIDER,
+                        consecutiveSkips = consecutiveSkips,
+                    )
+                } else {
+                    markSkipAndDecide(song, "《${song.title}》当前音源暂不可播，已为您跳过")
+                }
+            }
+
             is ResolveFailureCause.DecoderError -> {
                 markSkipAndDecide(song, "《${song.title}》音频格式不支持，已为您跳过")
             }
@@ -128,6 +140,7 @@ class PlaybackRecoveryPolicy(
             }
         }
     }
+
 
     /**
      * 记录跳过并检查是否达到熔断。

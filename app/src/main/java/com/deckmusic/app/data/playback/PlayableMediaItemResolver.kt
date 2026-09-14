@@ -52,14 +52,29 @@ class PlayableMediaItemResolver @Inject constructor(
         fun isPlayableUri(uri: Uri?): Boolean = isPlayableUri(uri?.toString())
     }
 
-    private val inFlightResolves = java.util.concurrent.ConcurrentHashMap<Long, kotlinx.coroutines.Deferred<ResolveResult>>()
+    data class ResolveKey(
+        val songId: Long,
+        val sourcePath: String,
+        val authSessionId: String,
+    )
+
+    private val inFlightResolves = java.util.concurrent.ConcurrentHashMap<ResolveKey, kotlinx.coroutines.Deferred<ResolveResult>>()
+    private val recentProbeResultCache = object : java.util.LinkedHashMap<Long, Pair<Long, ResolveResult>>(50, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Long, Pair<Long, ResolveResult>>?): Boolean {
+            return size > 50
+        }
+    }
     private val resolverScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + Dispatchers.IO)
 
     /**
      * 将业务歌曲解析为强类型 [ResolveResult]。
      * 支持本地直通、内存缓存、并发去重与网络多源容灾解析。
      */
-    suspend fun resolveStreamResult(song: Song, bypassCache: Boolean = false): ResolveResult = withContext(Dispatchers.IO) {
+    suspend fun resolveStreamResult(
+        song: Song,
+        bypassCache: Boolean = false,
+        caller: String = "PLAYBACK",
+    ): ResolveResult = withContext(Dispatchers.IO) {
         val isLocal = !song.sourcePath.startsWith("online://")
 
         if (isLocal) {
@@ -75,26 +90,49 @@ class PlayableMediaItemResolver @Inject constructor(
 
         if (bypassCache) {
             streamCache.invalidate(song.id)
+            synchronized(recentProbeResultCache) { recentProbeResultCache.remove(song.id) }
         } else {
-            // 1. 先查缓存
+            // 1. 先查成功直链缓存
             val cached = streamCache.get(song)
             if (cached != null && !cached.isExpired && isPlayableUri(cached.playableUri)) {
-                Log.d(TAG, "[PLAYBACK_CACHE] hit songId=${song.id}, title=${song.title}")
+                Log.d(TAG, "[PLAYBACK_CACHE] hit caller=$caller songId=${song.id}, title=${song.title}")
                 return@withContext ResolveResult.Success(cached)
+            }
+
+            // 1.1 短期探测结果复用 (5秒内 PROBE 与 PLAYBACK 间复用，防止 PROBE 刚失败紧接着 PLAYBACK 立即重复打全量 RPC)
+            if (caller == "PLAYBACK") {
+                val recentProbe = synchronized(recentProbeResultCache) { recentProbeResultCache.get(song.id) }
+                if (recentProbe != null && System.currentTimeMillis() - recentProbe.first < 5000L) {
+                    Log.i(TAG, "[PLAYBACK_RESOLVE][REUSE_RECENT_PROBE] caller=$caller songId=${song.id}, reusing probe result from ${System.currentTimeMillis() - recentProbe.first}ms ago: ${recentProbe.second}")
+                    return@withContext recentProbe.second
+                }
             }
         }
 
-        // 2. 并发去重：多个同时请求同首歌曲复用同一个 Deferred，避免重复打垮第三方接口
-        val deferred = inFlightResolves.compute(song.id) { _, existing ->
+        // 2. 并发去重：多个同时请求同首歌曲复用同一个 Deferred，结合账号 SessionId 隔离
+        val authSessionId = if (song.sourcePath.startsWith("online://qq/")) {
+            providerManager.qqMusic.getAuthContext().authSessionId
+        } else {
+            "default"
+        }
+        val resolveKey = ResolveKey(song.id, song.sourcePath, authSessionId)
+
+        val deferred = inFlightResolves.compute(resolveKey) { _, existing ->
             if (existing != null && existing.isActive) {
-                Log.d(TAG, "[PLAYBACK_RESOLVE][DEDUPLICATED] Join in-flight resolve for songId=${song.id}")
+                Log.d(TAG, "[PLAYBACK_RESOLVE][DEDUPLICATED] Join in-flight resolve caller=$caller for songId=${song.id}")
                 existing
             } else {
                 resolverScope.async(Dispatchers.IO) {
                     try {
-                        doResolveNetworkStream(song)
+                        val result = doResolveNetworkStream(song, caller)
+                        if (caller == "PROBE") {
+                            synchronized(recentProbeResultCache) {
+                                recentProbeResultCache.put(song.id, System.currentTimeMillis() to result)
+                            }
+                        }
+                        result
                     } finally {
-                        inFlightResolves.remove(song.id)
+                        inFlightResolves.remove(resolveKey)
                     }
                 }
             }
@@ -103,8 +141,70 @@ class PlayableMediaItemResolver @Inject constructor(
         deferred.await()
     }
 
-    private suspend fun doResolveNetworkStream(song: Song): ResolveResult {
-        Log.d(TAG, "[PLAYBACK_RESOLVE] start resolving songId=${song.id}, title=${song.title}, sourcePath=${song.sourcePath}")
+    private suspend fun doResolveNetworkStream(song: Song, caller: String): ResolveResult {
+        Log.d(TAG, "[PLAYBACK_RESOLVE] start resolving caller=$caller songId=${song.id}, title=${song.title}, sourcePath=${song.sourcePath}")
+        val isQQMusic = song.sourcePath.startsWith("online://qq/") || song.sourcePath.contains("/tx/")
+
+        if (isQQMusic) {
+            // QQ 音乐直接通过原生强化链路进行单次解析，彻底杜绝先走通用代理再走官方详情的翻倍请求！
+            val qqResult = runCatching {
+                providerManager.qqMusic.resolveStreamDetailed(song.sourcePath, caller = caller)
+            }.getOrElse { t ->
+                val isTimeoutOrNet = t is java.io.IOException || t is java.net.SocketTimeoutException || t is java.net.UnknownHostException
+                return if (isTimeoutOrNet) {
+                    ResolveResult.TemporaryFailure("网络异常或超时: ${t.message}", t)
+                } else {
+                    ResolveResult.Failed("解析异常: ${t.message}", t)
+                }
+            }
+
+            return when (qqResult) {
+                is com.deckmusic.app.data.source.provider.QQResolveResult.Success -> {
+                    val parsedUri = Uri.parse(qqResult.stream.url)
+                    if (!isPlayableUri(parsedUri)) {
+                        Log.e(TAG, "[PLAYBACK_RESOLVE][FATAL] resolved url is not playable: ${qqResult.stream.url}")
+                        ResolveResult.Failed("解析出的直链格式不支持: ${qqResult.stream.url}")
+                    } else {
+                        val stream = PlayableStream(
+                            songId = song.id,
+                            playableUri = parsedUri,
+                            expiresAtMs = StreamExpiryPolicy.calculateExpiresAt("qq", isLocal = false),
+                            source = "qq",
+                            isLocal = false,
+                        )
+                        streamCache.put(song, stream)
+                        Log.i(TAG, "[PLAYBACK_RESOLVE][SUCCESS] caller=$caller songId=${song.id}, title=${song.title}, uri=${stream.playableUri}")
+                        ResolveResult.Success(stream)
+                    }
+                }
+                is com.deckmusic.app.data.source.provider.QQResolveResult.PermissionDenied -> {
+                    Log.w(TAG, "[PLAYBACK_RESOLVE][PERMISSION_DENIED] QQMusic ${qqResult.code} for songId=${song.id}: ${qqResult.reason}")
+                    ResolveResult.AuthFailure(qqResult.reason)
+                }
+                is com.deckmusic.app.data.source.provider.QQResolveResult.InvalidRequest -> {
+                    Log.w(TAG, "[PLAYBACK_RESOLVE][AUTH_TEMP_FAIL] QQMusic 104009 invalidq for songId=${song.id}")
+                    ResolveResult.AuthFailure("QQ音乐客户端认证被拒(104009 invalidq)，暂无法播放")
+                }
+                is com.deckmusic.app.data.source.provider.QQResolveResult.AuthFailure -> {
+                    Log.w(TAG, "[PLAYBACK_RESOLVE][AUTH_FAIL] QQMusic auth failure for songId=${song.id}: ${qqResult.reason}")
+                    ResolveResult.AuthFailure(qqResult.reason)
+                }
+                is com.deckmusic.app.data.source.provider.QQResolveResult.RateLimited -> {
+                    Log.w(TAG, "[PLAYBACK_RESOLVE][RATE_LIMITED] QQMusic rate limited for songId=${song.id}")
+                    ResolveResult.RateLimited("QQ音乐请求频控限制，请稍后重试", qqResult.retryAfterMs)
+                }
+                is com.deckmusic.app.data.source.provider.QQResolveResult.TemporaryFailure -> {
+                    Log.w(TAG, "[PLAYBACK_RESOLVE][TEMP_FAIL] QQMusic temporary failure for songId=${song.id}: ${qqResult.reason}")
+                    ResolveResult.TemporaryFailure(qqResult.reason, qqResult.cause)
+                }
+                is com.deckmusic.app.data.source.provider.QQResolveResult.NoSource -> {
+                    Log.w(TAG, "[PLAYBACK_RESOLVE][NO_SOURCE] QQMusic definitive no source for songId=${song.id}")
+                    ResolveResult.NoSource(qqResult.reason)
+                }
+            }
+        }
+
+        // 非 QQ 音乐（网易云、B站、YouTube）：继续走通用容灾链路
         var networkThrowable: Throwable? = null
         val resolveRun = runCatching {
             SourceResolver.resolvePlayableStreamUrl(
@@ -120,7 +220,6 @@ class PlayableMediaItemResolver @Inject constructor(
             null
         }
 
-        // 容灾保障：如果拿到的是重定向或 API 地址，通过 tryExtractStreamUrl 探查真实 302 直链
         val candidate = currentUrl
         if (!candidate.isNullOrBlank() && (!isPlayableUri(candidate) || !SourceResolver.isPlayableAudioUrl(candidate))) {
             val direct = runCatching { SourceResolver.tryExtractStreamUrl(candidate) }.getOrNull()
@@ -129,10 +228,8 @@ class PlayableMediaItemResolver @Inject constructor(
             }
         }
 
-        // 若仍未成功，使用智能跨平台搜索保底回退（仅对非 QQ 音乐歌曲启用，QQ 音乐严格使用纯正原生音源，严禁跨平台混音）
-        val isQQMusic = song.sourcePath.startsWith("online://qq/") || song.sourcePath.contains("/tx/")
         val fallbackCandidate = currentUrl
-        if (!isQQMusic && (fallbackCandidate.isNullOrBlank() || !isPlayableUri(fallbackCandidate))) {
+        if (fallbackCandidate.isNullOrBlank() || !isPlayableUri(fallbackCandidate)) {
             val fallbackRun = runCatching {
                 SourceResolver.crossSearchFallback(
                     title = song.title,
@@ -183,15 +280,15 @@ class PlayableMediaItemResolver @Inject constructor(
         )
 
         streamCache.put(song, stream)
-        Log.i(TAG, "[PLAYBACK_RESOLVE][SUCCESS] songId=${song.id}, title=${song.title}, uri=${stream.playableUri}")
+        Log.i(TAG, "[PLAYBACK_RESOLVE][SUCCESS] caller=$caller songId=${song.id}, title=${song.title}, uri=${stream.playableUri}")
         return ResolveResult.Success(stream)
     }
 
     /**
      * 将业务歌曲解析为 [PlayableStream]。
      */
-    suspend fun resolveStream(song: Song, bypassCache: Boolean = false): PlayableStream? {
-        return when (val res = resolveStreamResult(song, bypassCache)) {
+    suspend fun resolveStream(song: Song, bypassCache: Boolean = false, caller: String = "PLAYBACK"): PlayableStream? {
+        return when (val res = resolveStreamResult(song, bypassCache, caller = caller)) {
             is ResolveResult.Success -> res.stream
             else -> null
         }
@@ -200,8 +297,8 @@ class PlayableMediaItemResolver @Inject constructor(
     /**
      * 将业务歌曲构造成严格合格的 [MediaItem] 与具体的 [ResolveResult]。
      */
-    suspend fun buildPlayableMediaItemWithResult(song: Song, bypassCache: Boolean = false): Pair<MediaItem?, ResolveResult> {
-        val result = resolveStreamResult(song, bypassCache)
+    suspend fun buildPlayableMediaItemWithResult(song: Song, bypassCache: Boolean = false, caller: String = "PLAYBACK"): Pair<MediaItem?, ResolveResult> {
+        val result = resolveStreamResult(song, bypassCache, caller = caller)
         if (result is ResolveResult.Success) {
             val item = buildPlayableMediaItemFromStream(song, result.stream)
             return Pair(item, result)

@@ -50,7 +50,7 @@ class OnlinePrefetchManagerTest {
         manager.prefetchNext(queue, currentIndex = 0, generation = 1L)
 
         delay(50)
-        coVerify(exactly = 0) { resolver.resolveStream(any()) }
+        coVerify(exactly = 0) { resolver.resolveStream(any(), any(), any()) }
     }
 
     @Test
@@ -61,7 +61,7 @@ class OnlinePrefetchManagerTest {
 
         val streamUri = mockk<Uri>(relaxed = true)
         every { streamUri.toString() } returns "https://real.stream.com/song2.mp3"
-        coEvery { resolver.resolveStream(song2) } returns PlayableStream(
+        coEvery { resolver.resolveStream(song2, any(), any()) } returns PlayableStream(
             songId = 2L,
             playableUri = streamUri,
             expiresAtMs = System.currentTimeMillis() + 60_000L,
@@ -72,7 +72,7 @@ class OnlinePrefetchManagerTest {
         manager.prefetchNext(queue, currentIndex = 0, generation = 1L)
 
         testDispatcher.scheduler.advanceUntilIdle()
-        coVerify(atLeast = 1) { resolver.resolveStream(song2) }
+        coVerify(atLeast = 1) { resolver.resolveStream(song2, any(), any()) }
     }
 
     @Test
@@ -81,7 +81,7 @@ class OnlinePrefetchManagerTest {
         val song2 = createSong(2L, isOnline = true)
         val queue = listOf(song1, song2)
 
-        coEvery { resolver.resolveStream(song2) } coAnswers {
+        coEvery { resolver.resolveStream(song2, any(), any()) } coAnswers {
             delay(500)
             null
         }

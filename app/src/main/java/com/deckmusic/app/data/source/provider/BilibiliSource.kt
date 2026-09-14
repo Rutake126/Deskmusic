@@ -17,9 +17,9 @@ import javax.inject.Singleton
 /**
  * 哔哩哔哩 (Bilibili) 音频源服务
  * 
- * 移植自 FuoEvolve BilibiliProvider：
- * 1. 视频/音频综合搜索与元数据清洗（自动过滤 HTML 标签、分 P 处理、时长规范化）
- * 2. DASH 音频流解析（提取最高音质 192k/132k/64k 音轨，支持备用节点容灾）
+ * 严格对齐 FuoEvolve BilibiliProvider 规范：
+ * 1. WBI 动态密钥签名（从 nav 接口获取 img_key 与 sub_key 并根据 mixinKeyTable 混淆生成 MD5 签名）
+ * 2. DASH 音频流抽取（优先调用 x/player/wbi/playurl 提取最高音质 192k/132k/64k/FLAC 音轨，支持备用节点与普通 durl 容灾）
  * 3. 热门音乐榜单（Music Ranking rid=28）与推荐歌单提取
  * 4. 自动携带 B 站防盗链 Referer 与 User-Agent
  */
@@ -35,6 +35,18 @@ class BilibiliSource @Inject constructor() {
             "User-Agent" to USER_AGENT,
             "Referer" to REFERER,
         )
+
+        val mixinKeyTable = intArrayOf(
+            46, 47, 18, 2, 53, 8, 23, 32, 15, 50, 10, 31, 58, 3, 45, 35,
+            27, 43, 5, 49, 33, 9, 42, 19, 29, 28, 14, 39, 12, 38, 41, 13,
+            37, 48, 7, 16, 24, 55, 40, 61, 26, 17, 0, 1, 60, 51, 30, 4,
+            22, 25, 54, 21, 56, 59, 6, 63, 57, 62, 11, 36, 20, 34, 44, 52,
+        )
+
+        fun mixinKey(raw: String): String = mixinKeyTable.indices
+            .mapNotNull { index -> raw.getOrNull(mixinKeyTable[index]) }
+            .joinToString("")
+            .take(32)
     }
 
     private val client: OkHttpClient = OkHttpClient.Builder()
@@ -42,6 +54,75 @@ class BilibiliSource @Inject constructor() {
         .readTimeout(6, TimeUnit.SECONDS)
         .followRedirects(true)
         .build()
+
+    @Volatile
+    private var cachedMixinKey: String? = null
+
+    @Volatile
+    private var lastWbiKeyFetchTime: Long = 0L
+
+    /**
+     * 获取或刷新 WBI 混淆密钥
+     */
+    internal fun getMixinKey(): String? {
+        val now = System.currentTimeMillis()
+        val cached = cachedMixinKey
+        if (!cached.isNullOrBlank() && (now - lastWbiKeyFetchTime < 12 * 3600 * 1000L)) {
+            return cached
+        }
+
+        return try {
+            val req = Request.Builder()
+                .url("https://api.bilibili.com/x/web-interface/nav")
+                .header("User-Agent", USER_AGENT)
+                .header("Referer", REFERER)
+                .build()
+            client.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) return cached
+                val root = JSONObject(resp.body?.string().orEmpty())
+                val data = root.optJSONObject("data")
+                val wbiImg = data?.optJSONObject("wbi_img")
+                val imgUrl = wbiImg?.optString("img_url").orEmpty()
+                val subUrl = wbiImg?.optString("sub_url").orEmpty()
+                val imgKey = imgUrl.substringAfterLast('/').substringBeforeLast('.')
+                val subKey = subUrl.substringAfterLast('/').substringBeforeLast('.')
+                if (imgKey.isNotBlank() && subKey.isNotBlank()) {
+                    val key = mixinKey(imgKey + subKey)
+                    cachedMixinKey = key
+                    lastWbiKeyFetchTime = now
+                    key
+                } else cached
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "Fetch wbi keys failed: ${e.message}")
+            cached
+        }
+    }
+
+    /**
+     * 对请求参数执行 WBI 签名并返回完整 URL
+     */
+    internal fun signedQueryUrl(base: String, params: Map<String, String>, overrideKey: String? = null): String {
+        val key = overrideKey ?: getMixinKey()
+        val wts = (System.currentTimeMillis() / 1000L).toString()
+        val allParams = (params + ("wts" to wts))
+            .entries
+            .sortedBy { it.key }
+            .map { entry -> entry.key to entry.value.filterNot { it in "!'()*" } }
+
+        val query = allParams.joinToString("&") { (k, v) ->
+            "${URLEncoder.encode(k, "UTF-8")}=${URLEncoder.encode(v, "UTF-8")}"
+        }
+
+        if (key.isNullOrBlank()) {
+            return "$base?$query"
+        }
+
+        val md5Digest = MessageDigest.getInstance("MD5")
+        val hash = md5Digest.digest((query + key).toByteArray(Charsets.UTF_8))
+        val wRid = hash.joinToString("") { "%02x".format(it) }
+        return "$base?$query&w_rid=$wRid"
+    }
 
     /**
      * 搜索 B 站音乐视频并转换为 Song 实体
@@ -51,60 +132,82 @@ class BilibiliSource @Inject constructor() {
         if (cleanKeyword.isEmpty()) return@withContext emptyList()
 
         try {
-            val encoded = URLEncoder.encode(cleanKeyword, "UTF-8")
-            val url = "https://api.bilibili.com/x/web-interface/search/type?search_type=video&keyword=$encoded&page=$page&pagesize=$pageSize"
+            // 1. 优先使用 WBI 签名搜索接口
+            val searchParams = mapOf(
+                "search_type" to "video",
+                "keyword" to cleanKeyword,
+                "page" to page.toString(),
+                "pagesize" to pageSize.toString(),
+            )
+            val signedUrl = signedQueryUrl("https://api.bilibili.com/x/web-interface/wbi/search/type", searchParams)
             val request = Request.Builder()
-                .url(url)
+                .url(signedUrl)
                 .header("User-Agent", USER_AGENT)
                 .header("Referer", REFERER)
                 .build()
 
-            client.newCall(request).execute().use { response ->
-                if (!response.isSuccessful) return@withContext emptyList()
-                val bodyStr = response.body?.string().orEmpty()
-                val root = JSONObject(bodyStr)
-                if (root.optInt("code", -1) != 0) return@withContext emptyList()
+            var songs = executeSearchRequest(request)
+            if (songs.isNotEmpty()) return@withContext songs
 
-                val results = root.optJSONObject("data")?.optJSONArray("result") ?: return@withContext emptyList()
-                val songList = mutableListOf<Song>()
+            // 2. Fallback: 尝试未签名的普通搜索接口
+            val encoded = URLEncoder.encode(cleanKeyword, "UTF-8")
+            val fallbackUrl = "https://api.bilibili.com/x/web-interface/search/type?search_type=video&keyword=$encoded&page=$page&pagesize=$pageSize"
+            val fallbackRequest = Request.Builder()
+                .url(fallbackUrl)
+                .header("User-Agent", USER_AGENT)
+                .header("Referer", REFERER)
+                .build()
 
-                for (i in 0 until results.length()) {
-                    val item = results.getJSONObject(i)
-                    val bvid = item.optString("bvid").ifBlank { item.optString("bv_id") }
-                    if (bvid.isBlank()) continue
-
-                    val rawTitle = item.optString("title")
-                    val cleanTitle = stripHtml(rawTitle)
-                    val author = item.optString("author").ifBlank { "Bilibili UP主" }
-                    val pic = normalizeCover(item.optString("pic"))
-                    val durationMs = parseDuration(item.optString("duration"))
-
-                    val fakeId = -Math.abs(("bili_$bvid").hashCode().toLong()).coerceAtLeast(1L)
-                    val placeholderUri = Uri.parse("https://www.bilibili.com/video/$bvid")
-
-                    songList.add(
-                        Song(
-                            id = fakeId,
-                            title = cleanTitle,
-                            artist = author,
-                            album = "哔哩哔哩单曲 · [B站]",
-                            durationMs = durationMs,
-                            uri = placeholderUri,
-                            albumArtUri = pic?.let { Uri.parse(it) },
-                            sourcePath = "online://bilibili/$bvid",
-                        )
-                    )
-                }
-                songList
-            }
+            executeSearchRequest(fallbackRequest)
         } catch (e: Exception) {
             Log.e(TAG, "Search Bilibili failed: ${e.message}")
             emptyList()
         }
     }
 
+    private fun executeSearchRequest(request: Request): List<Song> {
+        return client.newCall(request).execute().use { response ->
+            if (!response.isSuccessful) return emptyList()
+            val bodyStr = response.body?.string().orEmpty()
+            val root = JSONObject(bodyStr)
+            if (root.optInt("code", -1) != 0) return emptyList()
+
+            val results = root.optJSONObject("data")?.optJSONArray("result") ?: return emptyList()
+            val songList = mutableListOf<Song>()
+
+            for (i in 0 until results.length()) {
+                val item = results.getJSONObject(i)
+                val bvid = item.optString("bvid").ifBlank { item.optString("bv_id") }
+                if (bvid.isBlank()) continue
+
+                val rawTitle = item.optString("title")
+                val cleanTitle = stripHtml(rawTitle)
+                val author = item.optString("author").ifBlank { "Bilibili UP主" }
+                val pic = normalizeCover(item.optString("pic"))
+                val durationMs = parseDuration(item.optString("duration"))
+
+                val fakeId = -Math.abs(("bili_$bvid").hashCode().toLong()).coerceAtLeast(1L)
+                val placeholderUri = Uri.parse("https://www.bilibili.com/video/$bvid")
+
+                songList.add(
+                    Song(
+                        id = fakeId,
+                        title = cleanTitle,
+                        artist = author,
+                        album = "哔哩哔哩单曲 · [B站]",
+                        durationMs = durationMs,
+                        uri = placeholderUri,
+                        albumArtUri = pic?.let { Uri.parse(it) },
+                        sourcePath = "online://bilibili/$bvid",
+                    )
+                )
+            }
+            songList
+        }
+    }
+
     /**
-     * 根据 BVID 解析真实可播放的音频直链
+     * 根据 BVID 解析真实可播放的音频直链（优先调用 WBI 签名的 playurl 获取 DASH 音轨）
      */
     suspend fun resolveStream(bvid: String): ResolvedStream? = withContext(Dispatchers.IO) {
         val cleanBvid = bvid.trim().removePrefix("online://bilibili/").substringBefore("?").substringBefore("/")
@@ -114,68 +217,86 @@ class BilibiliSource @Inject constructor() {
             // 1. 获取视频 CID
             val cid = fetchCid(cleanBvid) ?: return@withContext null
 
-            // 2. 请求播放直链 (fnval=16 请求 DASH 格式音频音轨)
-            val playUrl = "https://api.bilibili.com/x/player/playurl?bvid=$cleanBvid&cid=$cid&fnval=16"
-            val request = Request.Builder()
-                .url(playUrl)
-                .header("User-Agent", USER_AGENT)
-                .header("Referer", REFERER)
-                .build()
+            // 2. 优先请求 WBI 签名的播放直链 (fnval=16 请求 DASH 格式音频音轨)
+            val wbiPlayUrl = signedQueryUrl(
+                "https://api.bilibili.com/x/player/wbi/playurl",
+                mapOf(
+                    "bvid" to cleanBvid,
+                    "cid" to cid.toString(),
+                    "fnval" to "16",
+                    "fnver" to "0",
+                    "fourk" to "1",
+                ),
+            )
+            val wbiStream = requestPlayUrl(wbiPlayUrl)
+            if (wbiStream != null) return@withContext wbiStream
 
-            client.newCall(request).execute().use { response ->
-                if (!response.isSuccessful) return@withContext null
-                val bodyStr = response.body?.string().orEmpty()
-                val root = JSONObject(bodyStr)
-                val data = root.optJSONObject("data") ?: return@withContext null
-
-                // 优先从 DASH 结构中提取音频
-                val dash = data.optJSONObject("dash")
-                val audioArr = dash?.optJSONArray("audio")
-                var bestAudioUrl: String? = null
-                var bestQuality: String? = null
-
-                if (audioArr != null && audioArr.length() > 0) {
-                    var maxBandwidth = 0L
-                    for (i in 0 until audioArr.length()) {
-                        val audioItem = audioArr.getJSONObject(i)
-                        val bandwidth = audioItem.optLong("bandwidth", 0L)
-                        val id = audioItem.optInt("id", 0)
-                        val streamUrl = audioItem.optString("baseUrl")
-                            .ifBlank { audioItem.optJSONArray("backupUrl")?.optString(0).orEmpty() }
-                            .ifBlank { audioItem.optString("base_url") }
-
-                        if (streamUrl.isNotBlank() && (bestAudioUrl == null || bandwidth > maxBandwidth)) {
-                            maxBandwidth = bandwidth
-                            bestAudioUrl = streamUrl
-                            bestQuality = when (id) {
-                                30280 -> "192k"
-                                30232 -> "132k"
-                                30216 -> "64k"
-                                30251 -> "FLAC"
-                                else -> "${bandwidth / 1000}k"
-                            }
-                        }
-                    }
-                }
-
-                // 若无 DASH，降级尝试传统 durl
-                if (bestAudioUrl.isNullOrBlank()) {
-                    val durl = data.optJSONArray("durl")?.optJSONObject(0)
-                    bestAudioUrl = durl?.optString("url")
-                }
-
-                if (!bestAudioUrl.isNullOrBlank()) {
-                    return@withContext ResolvedStream(
-                        url = bestAudioUrl,
-                        headers = DEFAULT_HEADERS,
-                        quality = bestQuality ?: "128k",
-                    )
-                }
-            }
+            // 3. Fallback: 传统未签名接口
+            val fallbackPlayUrl = "https://api.bilibili.com/x/player/playurl?bvid=$cleanBvid&cid=$cid&fnval=16"
+            return@withContext requestPlayUrl(fallbackPlayUrl)
         } catch (e: Exception) {
             Log.e(TAG, "Resolve Bilibili stream failed: ${e.message}")
         }
         null
+    }
+
+    private fun requestPlayUrl(url: String): ResolvedStream? {
+        val request = Request.Builder()
+            .url(url)
+            .header("User-Agent", USER_AGENT)
+            .header("Referer", REFERER)
+            .build()
+
+        return client.newCall(request).execute().use { response ->
+            if (!response.isSuccessful) return null
+            val bodyStr = response.body?.string().orEmpty()
+            val root = JSONObject(bodyStr)
+            val data = root.optJSONObject("data") ?: return null
+
+            // 优先从 DASH 结构中提取音频
+            val dash = data.optJSONObject("dash")
+            val audioArr = dash?.optJSONArray("audio")
+            var bestAudioUrl: String? = null
+            var bestQuality: String? = null
+
+            if (audioArr != null && audioArr.length() > 0) {
+                var maxBandwidth = 0L
+                for (i in 0 until audioArr.length()) {
+                    val audioItem = audioArr.getJSONObject(i)
+                    val bandwidth = audioItem.optLong("bandwidth", 0L)
+                    val id = audioItem.optInt("id", 0)
+                    val streamUrl = audioItem.optString("baseUrl")
+                        .ifBlank { audioItem.optJSONArray("backupUrl")?.optString(0).orEmpty() }
+                        .ifBlank { audioItem.optString("base_url") }
+
+                    if (streamUrl.isNotBlank() && (bestAudioUrl == null || bandwidth > maxBandwidth)) {
+                        maxBandwidth = bandwidth
+                        bestAudioUrl = streamUrl
+                        bestQuality = when (id) {
+                            30280 -> "192k"
+                            30232 -> "132k"
+                            30216 -> "64k"
+                            30251 -> "FLAC"
+                            else -> "${bandwidth / 1000}k"
+                        }
+                    }
+                }
+            }
+
+            // 若无 DASH，降级尝试传统 durl
+            if (bestAudioUrl.isNullOrBlank()) {
+                val durl = data.optJSONArray("durl")?.optJSONObject(0)
+                bestAudioUrl = durl?.optString("url")
+            }
+
+            if (!bestAudioUrl.isNullOrBlank()) {
+                ResolvedStream(
+                    url = bestAudioUrl,
+                    headers = DEFAULT_HEADERS,
+                    quality = bestQuality ?: "128k",
+                )
+            } else null
+        }
     }
 
     /**

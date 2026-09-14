@@ -14,6 +14,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import org.json.JSONObject
 import javax.inject.Inject
@@ -26,6 +27,7 @@ data class ProviderAccountState(
     val userName: String? = null,
     val cookiesJson: String? = null,
     val scopes: Set<String> = setOf("search", "recommend", "explore"),
+    val isVip: Boolean = false,
 )
 
 @Singleton
@@ -41,10 +43,14 @@ class OnlineAccountManager @Inject constructor(
                 platform = platform,
                 isEnabled = (platform == OnlinePlatform.QQ), // 默认仅启用 QQ 音乐
                 isLoggedIn = false,
+                isVip = false,
             )
         }
     )
     val accountsState: StateFlow<Map<OnlinePlatform, ProviderAccountState>> = _accountsState.asStateFlow()
+
+    private val _authVersion = MutableStateFlow(1L)
+    val authVersion: StateFlow<Long> = _authVersion.asStateFlow()
 
     init {
         scope.launch {
@@ -54,6 +60,7 @@ class OnlineAccountManager @Inject constructor(
                     val isEnabled = prefs[booleanPreferencesKey("${keyPrefix}enabled")]
                         ?: (platform == OnlinePlatform.QQ)
                     val isLoggedIn = prefs[booleanPreferencesKey("${keyPrefix}logged_in")] ?: false
+                    val isVip = prefs[booleanPreferencesKey("${keyPrefix}is_vip")] ?: false
                     val userName = prefs[stringPreferencesKey("${keyPrefix}user_name")]
                     val cookiesJson = prefs[stringPreferencesKey("${keyPrefix}cookies")]
                     val scopesStr = prefs[stringPreferencesKey("${keyPrefix}scopes")]
@@ -63,6 +70,19 @@ class OnlineAccountManager @Inject constructor(
                         scopesStr.split(",").map { it.trim() }.filter { it.isNotBlank() && it != "mine" }.toSet()
                     }
 
+                    if (platform == OnlinePlatform.QQ) {
+                        val cookieKeys = try {
+                            val obj = JSONObject(cookiesJson ?: "{}")
+                            val list = mutableListOf<String>()
+                            val it = obj.keys()
+                            while (it.hasNext()) list.add(it.next())
+                            list.sorted()
+                        } catch (_: Exception) {
+                            emptyList<String>()
+                        }
+                        QQLoginDiagnostics.log("[ACCOUNT] DATASTORE_FLOW_EMIT isLoggedIn=$isLoggedIn cookieCount=${cookieKeys.size} cookieKeys=[${cookieKeys.joinToString(", ")}]")
+                    }
+
                     ProviderAccountState(
                         platform = platform,
                         isEnabled = isEnabled,
@@ -70,6 +90,7 @@ class OnlineAccountManager @Inject constructor(
                         userName = userName,
                         cookiesJson = cookiesJson,
                         scopes = scopes,
+                        isVip = isVip,
                     )
                 }
                 _accountsState.value = newMap
@@ -104,23 +125,72 @@ class OnlineAccountManager @Inject constructor(
 
     fun login(platform: OnlinePlatform, cookiesJson: String, userName: String? = null) {
         val detectedUserName = userName ?: extractUserNameFromCookies(platform, cookiesJson)
+        val inputKeys = try {
+            val json = JSONObject(cookiesJson)
+            val list = mutableListOf<String>()
+            val it = json.keys()
+            while (it.hasNext()) list.add(it.next())
+            list.sorted()
+        } catch (_: Exception) {
+            emptyList<String>()
+        }
+        val inputCookieCount = inputKeys.size
+
+        if (platform == OnlinePlatform.QQ) {
+            QQLoginDiagnostics.logAccountLoginStart(platform.name, inputCookieCount, inputKeys)
+        }
+
+        _authVersion.update { it + 1 }
         scope.launch {
-            preferences.edit { prefs ->
-                val keyPrefix = "provider_${platform.name.lowercase()}_"
-                prefs[booleanPreferencesKey("${keyPrefix}logged_in")] = true
-                prefs[stringPreferencesKey("${keyPrefix}cookies")] = cookiesJson
-                if (!detectedUserName.isNullOrBlank()) {
-                    prefs[stringPreferencesKey("${keyPrefix}user_name")] = detectedUserName
+            try {
+                preferences.edit { prefs ->
+                    val keyPrefix = "provider_${platform.name.lowercase()}_"
+                    prefs[booleanPreferencesKey("${keyPrefix}logged_in")] = true
+                    prefs[stringPreferencesKey("${keyPrefix}cookies")] = cookiesJson
+                    if (!detectedUserName.isNullOrBlank()) {
+                        prefs[stringPreferencesKey("${keyPrefix}user_name")] = detectedUserName
+                    }
+                }
+                if (platform == OnlinePlatform.QQ) {
+                    QQLoginDiagnostics.logAccountLoginResult(
+                        success = true,
+                        reason = "DATASTORE_COMMITTED",
+                        inputCookieCount = inputCookieCount,
+                        normalizedCookieCount = inputCookieCount,
+                        storedCookieCount = inputCookieCount,
+                    )
+                }
+            } catch (e: Exception) {
+                if (platform == OnlinePlatform.QQ) {
+                    QQLoginDiagnostics.logAccountLoginResult(
+                        success = false,
+                        reason = e.message ?: "DATASTORE_WRITE_FAILED",
+                        inputCookieCount = inputCookieCount,
+                        normalizedCookieCount = 0,
+                        storedCookieCount = 0,
+                    )
                 }
             }
         }
     }
 
+    fun setAccountVip(platform: OnlinePlatform, isVip: Boolean) {
+        _authVersion.update { it + 1 }
+        scope.launch {
+            preferences.edit { prefs ->
+                val keyPrefix = "provider_${platform.name.lowercase()}_"
+                prefs[booleanPreferencesKey("${keyPrefix}is_vip")] = isVip
+            }
+        }
+    }
+
     fun logout(platform: OnlinePlatform) {
+        _authVersion.update { it + 1 }
         scope.launch {
             preferences.edit { prefs ->
                 val keyPrefix = "provider_${platform.name.lowercase()}_"
                 prefs[booleanPreferencesKey("${keyPrefix}logged_in")] = false
+                prefs[booleanPreferencesKey("${keyPrefix}is_vip")] = false
                 prefs.remove(stringPreferencesKey("${keyPrefix}cookies"))
                 prefs.remove(stringPreferencesKey("${keyPrefix}user_name"))
             }
@@ -154,11 +224,11 @@ class OnlineAccountManager @Inject constructor(
             val json = JSONObject(cookiesJson)
             when (platform) {
                 OnlinePlatform.QQ -> {
-                    val wxuin = json.optString("wxuin").removePrefix("o")
-                    val uin = json.optString("uin")
+                    val ctx = QQMusicAuthContext.buildFromCookies(cookiesJson, guid = "", isExplicitlyLoggedIn = true)
                     when {
-                        wxuin.isNotBlank() -> "QQ用户 ($wxuin)"
-                        uin.isNotBlank() -> "QQ用户 ($uin)"
+                        !ctx.uin.isNullOrBlank() -> "QQ用户 (${ctx.uin})"
+                        !ctx.musicId.isNullOrBlank() -> "QQ音乐用户 (${ctx.musicId})"
+                        !ctx.euin.isNullOrBlank() -> "QQ音乐用户 (${ctx.euin.take(4)}...)"
                         else -> "QQ 音乐"
                     }
                 }

@@ -7,6 +7,7 @@ import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.mockkStatic
+import kotlinx.coroutines.async
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
@@ -29,6 +30,15 @@ class PlayableMediaItemResolverTest {
         every { android.util.Log.i(any<String>(), any<String>()) } returns 0
         every { android.util.Log.w(any<String>(), any<String>()) } returns 0
         every { android.util.Log.e(any<String>(), any<String>()) } returns 0
+
+        mockkStatic(Uri::class)
+        every { Uri.parse(any()) } answers {
+            val s = firstArg<String>()
+            val mock = mockk<Uri>(relaxed = true)
+            every { mock.toString() } returns s
+            mock
+        }
+
         resolver = PlayableMediaItemResolver(streamCache, providerManager)
     }
 
@@ -113,5 +123,68 @@ class PlayableMediaItemResolverTest {
         val stream = resolver.resolveStream(localSong)
         assertNotNull(stream)
         assertEquals(888L, stream?.songId)
+    }
+
+    @Test
+    fun inFlightDeduplication_mergesConcurrentRequests() = runTest {
+        val onlineSong = Song(
+            id = 555L,
+            title = "Concurrent Song",
+            artist = "Singer",
+            album = "Album",
+            durationMs = 150000L,
+            uri = mockk(relaxed = true),
+            albumArtUri = null,
+            sourcePath = "online://qq/003abc",
+        )
+
+        val stream = com.deckmusic.app.data.source.provider.ResolvedStream(
+            url = "https://aqqmusic.tc.qq.com/M500003abc.mp3",
+            headers = emptyMap(),
+            quality = "LQ",
+        )
+        coEvery { providerManager.qqMusic.resolveStreamDetailed(any(), any()) } returns com.deckmusic.app.data.source.provider.QQResolveResult.Success(stream)
+
+        // 并发触发两个解析请求
+        val job1 = async { resolver.resolveStream(onlineSong, caller = "PLAYBACK") }
+        val job2 = async { resolver.resolveStream(onlineSong, caller = "PRELOAD") }
+
+        val result1 = job1.await()
+        val result2 = job2.await()
+
+        assertNotNull(result1)
+        assertNotNull(result2)
+        assertEquals(result1?.playableUri, result2?.playableUri)
+    }
+
+    @Test
+    fun probeResultReuse_preventsDuplicateVkeyRpcBetweenProbeAndPlayback() = runTest {
+        val onlineSong = Song(
+            id = 777L,
+            title = "Test Probe Song",
+            artist = "Singer",
+            album = "Album",
+            durationMs = 150000L,
+            uri = mockk(relaxed = true),
+            albumArtUri = null,
+            sourcePath = "online://qq/003probe",
+        )
+
+        // 模拟第一次 PROBE 遇到 TemporaryFailure
+        coEvery {
+            providerManager.qqMusic.resolveStreamDetailed(any(), any())
+        } returns com.deckmusic.app.data.source.provider.QQResolveResult.TemporaryFailure("All VKey candidates returned empty purl")
+
+        val probeResult = resolver.resolveStreamResult(onlineSong, caller = "PROBE")
+        assertTrue(probeResult is ResolveResult.TemporaryFailure)
+
+        // 紧接着 PLAYBACK 触发解析，应直接命中 recentProbeResultCache，无需再次调用 provider
+        val playbackResult = resolver.resolveStreamResult(onlineSong, caller = "PLAYBACK")
+        assertTrue(playbackResult is ResolveResult.TemporaryFailure)
+        assertEquals((probeResult as ResolveResult.TemporaryFailure).message, (playbackResult as ResolveResult.TemporaryFailure).message)
+
+        // 关键断言：resolveStreamDetailed 只调用了 1 次，没有被重复轰炸
+        val qqMusicMock = providerManager.qqMusic
+        coVerify(exactly = 1) { qqMusicMock.resolveStreamDetailed(any(), any()) }
     }
 }

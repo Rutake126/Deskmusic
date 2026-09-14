@@ -104,7 +104,7 @@ class SourceHealthManager @Inject constructor(
         return probeSemaphore.withPermit {
             try {
                 Log.d(TAG, "[PROBE_START] probing songId=${song.id}, title=${song.title}")
-                val res = playableResolver.resolveStreamResult(song, bypassCache = force)
+                val res = playableResolver.resolveStreamResult(song, bypassCache = force, caller = "PROBE")
                 when (res) {
                     is ResolveResult.Success -> {
                         Log.i(TAG, "[PROBE_SUCCESS] songId=${song.id}, title=${song.title}, uri=${res.stream.playableUri}")
@@ -126,6 +126,26 @@ class SourceHealthManager @Inject constructor(
                             isLocal = false,
                         )
                         SourceStatus.TEMPORARY_ERROR
+                    }
+                    is ResolveResult.AuthFailure -> {
+                        Log.w(TAG, "[PROBE_AUTH_FAIL] songId=${song.id}, title=${song.title}, msg=${res.message}")
+                        updateInfo(
+                            songId = song.id,
+                            status = SourceStatus.AUTH_REQUIRED,
+                            failReason = res.message,
+                            isLocal = false,
+                        )
+                        SourceStatus.AUTH_REQUIRED
+                    }
+                    is ResolveResult.RateLimited -> {
+                        Log.w(TAG, "[PROBE_RATE_LIMITED] songId=${song.id}, title=${song.title}, msg=${res.message}")
+                        updateInfo(
+                            songId = song.id,
+                            status = SourceStatus.RATE_LIMITED,
+                            failReason = res.message,
+                            isLocal = false,
+                        )
+                        SourceStatus.RATE_LIMITED
                     }
                     is ResolveResult.TemporaryFailure -> {
                         Log.w(TAG, "[PROBE_TEMP_FAIL] songId=${song.id}, title=${song.title}, msg=${res.message}")
@@ -162,25 +182,26 @@ class SourceHealthManager @Inject constructor(
     }
 
     /**
-     * 队列或歌单进入时，后台静默批量探测音源（低优先级、并发限制）。
+     * 队列或歌单进入时，后台静默滑动窗口探测音源（限制当前及后续 2~3 首，杜绝轰炸全队列）。
      */
-    fun probeQueue(songs: List<Song>) {
+    fun probeQueue(songs: List<Song>, startIndex: Int = 0) {
         batchProbeJob?.cancel()
         batchProbeJob = managerScope.launch {
-            val toProbe = songs.filter { song ->
+            val safeStart = startIndex.coerceIn(0, songs.size)
+            val window = songs.drop(safeStart).take(3).filter { song ->
                 song.sourcePath.startsWith("online://") && !isDefinitelyAvailable(song.id)
             }
-            if (toProbe.isEmpty()) return@launch
+            if (window.isEmpty()) return@launch
 
-            Log.d(TAG, "[BATCH_PROBE] Start probing ${toProbe.size} songs in background")
-            for (song in toProbe) {
+            Log.d(TAG, "[WINDOW_PROBE] Start probing ${window.size} songs in window around index $startIndex")
+            for (song in window) {
                 probeSong(song, force = false)
             }
         }
     }
 
     /**
-     * 标记指定歌曲为不可用（仅在明确确认无版权、无资源时进入 30 分钟冷却）。
+     * 标记指定歌曲为不可用（仅在明确确认全网下架、无版权时进入 30 分钟冷却）。
      */
     fun markUnavailable(songId: Long, reason: String) {
         managerScope.launch {
@@ -195,6 +216,23 @@ class SourceHealthManager @Inject constructor(
         }
     }
 
+    fun markConfirmedNoSource(songId: Long, reason: String) {
+        markUnavailable(songId, reason)
+    }
+
+    /**
+     * 标记指定歌曲为权限/鉴权限制（如 104003，进入短期记录，绝不永久拉黑）。
+     */
+    fun markPermissionDenied(songId: Long, reason: String) {
+        updateInfo(
+            songId = songId,
+            status = SourceStatus.PERMISSION_DENIED,
+            failReason = reason,
+            isLocal = false,
+        )
+        Log.w(TAG, "[MARK_PERMISSION_DENIED] songId=$songId, reason=$reason")
+    }
+
     /**
      * 标记指定歌曲为临时异常（如超时、5xx、DNS 等，不进入 30 分钟长期冷却）。
      */
@@ -206,6 +244,34 @@ class SourceHealthManager @Inject constructor(
             isLocal = false,
         )
         Log.w(TAG, "[MARK_TEMPORARY_ERROR] songId=$songId, reason=$reason")
+    }
+
+    /**
+     * 标记指定歌曲为需要认证（如 104009 invalidq 或 Cookie 失效，不进入 30 分钟无源冷却）。
+     */
+    fun markAuthRequired(songId: Long, reason: String) {
+        updateInfo(
+            songId = songId,
+            status = SourceStatus.AUTH_REQUIRED,
+            failReason = reason,
+            isLocal = false,
+        )
+        Log.w(TAG, "[MARK_AUTH_REQUIRED] songId=$songId, reason=$reason")
+    }
+
+    private val platformCooldowns = java.util.concurrent.ConcurrentHashMap<String, Long>()
+
+    /**
+     * 针对音源平台设置短期冷却（如触发 104009 时 30 秒冷却，避免密集盲目重试加重风控）。
+     */
+    fun setPlatformCooldown(platformKey: String, durationMs: Long = 30_000L) {
+        platformCooldowns[platformKey.lowercase()] = System.currentTimeMillis() + durationMs
+        Log.w(TAG, "[PLATFORM_COOLDOWN] platform=$platformKey, durationMs=$durationMs")
+    }
+
+    fun isPlatformInCooldown(platformKey: String): Boolean {
+        val until = platformCooldowns[platformKey.lowercase()] ?: return false
+        return System.currentTimeMillis() < until
     }
 
     /**

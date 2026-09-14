@@ -69,7 +69,7 @@ class SourceHealthManagerTest {
             source = "tx",
             isLocal = false,
         )
-        coEvery { playableResolver.resolveStreamResult(onlineSong, any()) } returns ResolveResult.Success(stream)
+        coEvery { playableResolver.resolveStreamResult(onlineSong, any(), any()) } returns ResolveResult.Success(stream)
 
         val status = manager.probeSong(onlineSong)
         assertEquals(SourceStatus.AVAILABLE, status)
@@ -82,13 +82,25 @@ class SourceHealthManagerTest {
         val manager = SourceHealthManager(playableResolver, testDispatcher)
         val onlineSong = createSong(4, isLocal = false)
 
-        coEvery { playableResolver.resolveStreamResult(onlineSong, any()) } returns ResolveResult.NoSource("No playable stream")
+        coEvery { playableResolver.resolveStreamResult(onlineSong, any(), any()) } returns ResolveResult.NoSource("No playable stream")
 
         val status = manager.probeSong(onlineSong)
         assertEquals(SourceStatus.TEMPORARY_ERROR, status)
         assertEquals(SourceStatus.TEMPORARY_ERROR, manager.getStatus(onlineSong))
         // 核心准则：后台探测失败绝不拉黑，必须允许后续播放尝试
         assertTrue(manager.isPlayable(onlineSong))
+    }
+
+    @Test
+    fun `test markPermissionDenied enters short-term record without permanent lockout`() = runTest(testDispatcher) {
+        val manager = SourceHealthManager(playableResolver, testDispatcher)
+        val onlineSong = createSong(7, isLocal = false)
+
+        manager.markPermissionDenied(onlineSong.id, "104003 Permission Denied")
+        assertEquals(SourceStatus.PERMISSION_DENIED, manager.getStatus(onlineSong))
+        // PERMISSION_DENIED 不在 isKnownUnavailable 中拉黑（仅 CONFIRMED_NO_SOURCE/UNAVAILABLE 才会判定为 known unavailable）
+        assertFalse(manager.isKnownUnavailable(onlineSong))
+        assertTrue(manager.canAttemptPlayback(onlineSong))
     }
 
     @Test

@@ -3,6 +3,7 @@ package com.deckmusic.app.ui.explore
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.deckmusic.app.data.model.Song
+import com.deckmusic.app.data.model.isVipSong
 import com.deckmusic.app.data.source.provider.OnlinePlatform
 import com.deckmusic.app.data.source.provider.OnlinePlaylist
 import com.deckmusic.app.data.source.provider.OnlinePlaylistDetail
@@ -33,6 +34,8 @@ data class ExploreUiState(
     val selectedTab: ExploreTab = ExploreTab.RECOMMEND,
     val isCurrentPlatformLoggedIn: Boolean = false,
     val currentPlatformUserName: String? = null,
+    val isUserVip: Boolean = false,
+    val hideVipSongs: Boolean = false,
     val dailySongs: List<Song> = emptyList(),
     val recommendPlaylists: List<OnlinePlaylist> = emptyList(),
     val toplists: List<OnlinePlaylist> = emptyList(),
@@ -85,21 +88,24 @@ class ExploreViewModel @Inject constructor(
 
                 val currentAcc = accounts[newSelected]
                 val isLoggedIn = currentAcc?.isLoggedIn == true
+                val isVip = currentAcc?.isVip == true
                 val userName = currentAcc?.userName
 
                 val selectionChanged = (newSelected != currentSelected) || (_uiState.value.enabledPlatforms != enabled)
                 val loginChanged = (isLoggedIn != _uiState.value.isCurrentPlatformLoggedIn)
+                val vipChanged = (isVip != _uiState.value.isUserVip)
 
                 _uiState.update {
                     it.copy(
                         enabledPlatforms = enabled,
                         selectedPlatform = newSelected,
                         isCurrentPlatformLoggedIn = isLoggedIn,
+                        isUserVip = isVip,
                         currentPlatformUserName = userName,
                     )
                 }
 
-                if (selectionChanged || loginChanged || _uiState.value.playlists.isEmpty()) {
+                if (selectionChanged || loginChanged || vipChanged || _uiState.value.playlists.isEmpty()) {
                     loadPlatformContent(newSelected)
                 }
             }
@@ -110,10 +116,12 @@ class ExploreViewModel @Inject constructor(
         if (_uiState.value.selectedPlatform == platform && _uiState.value.playlists.isNotEmpty()) return
         val acc = accountManager.getAccountState(platform)
         val isLoggedIn = acc.isLoggedIn
+        val isVip = acc.isVip
         _uiState.update {
             it.copy(
                 selectedPlatform = platform,
                 isCurrentPlatformLoggedIn = isLoggedIn,
+                isUserVip = isVip,
                 currentPlatformUserName = acc.userName,
                 selectedPlaylistDetail = null,
                 searchQuery = "",
@@ -173,17 +181,40 @@ class ExploreViewModel @Inject constructor(
         }
     }
 
+    fun setHideVipSongs(hide: Boolean) {
+        _uiState.update { it.copy(hideVipSongs = hide) }
+    }
+
+    fun toggleUserVip(isVip: Boolean) {
+        accountManager.setAccountVip(_uiState.value.selectedPlatform, isVip)
+    }
+
     fun playSearchResult(song: Song, playerViewModel: PlayerViewModel) {
-        val results = _uiState.value.searchResults
-        val list = results.ifEmpty { listOf(song) }
+        if (!_uiState.value.isUserVip && song.isVipSong()) {
+            return
+        }
+        val rawResults = _uiState.value.searchResults
+        val isUserVip = _uiState.value.isUserVip
+        val playableResults = if (isUserVip) {
+            rawResults
+        } else {
+            rawResults.filter { !it.isVipSong() }
+        }
+        val list = playableResults.ifEmpty { listOf(song) }
         val index = list.indexOfFirst { it.id == song.id }.coerceAtLeast(0)
         playerViewModel.playFromQueue(list, index)
     }
 
     fun playAllSearchResults(playerViewModel: PlayerViewModel) {
-        val results = _uiState.value.searchResults
-        if (results.isNotEmpty()) {
-            playerViewModel.playFromQueue(results, 0)
+        val rawResults = _uiState.value.searchResults
+        val isUserVip = _uiState.value.isUserVip
+        val playableResults = if (isUserVip) {
+            rawResults
+        } else {
+            rawResults.filter { !it.isVipSong() }
+        }
+        if (playableResults.isNotEmpty()) {
+            playerViewModel.playFromQueue(playableResults, 0)
         }
     }
 

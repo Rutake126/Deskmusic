@@ -113,7 +113,7 @@ class NeteaseSource @Inject constructor() {
                     val isFree = (fee == 0)
 
                     val streamUrl = "https://music.163.com/song/media/outer/url?id=$id.mp3"
-                    val sourcePath = if (isFree) "online://netease/$id?free=1" else "online://netease/$id"
+                    val sourcePath = if (isFree) "online://netease/$id?free=1" else "online://netease/$id?vip=1"
 
                     songList.add(
                         Song(
@@ -288,6 +288,9 @@ class NeteaseSource @Inject constructor() {
                     val albumName = item.optJSONObject("album")?.optString("name").orEmpty().ifBlank { "网易云单曲" }
                     val pic = item.optJSONObject("album")?.optString("picUrl")
 
+                    val fee = item.optInt("fee", 0)
+                    val isFree = (fee == 0)
+                    val sourcePath = if (isFree) "online://netease/$id?free=1" else "online://netease/$id?vip=1"
                     val fakeId = -Math.abs(("wy_pl_${id}").hashCode().toLong()).coerceAtLeast(1L)
                     songs.add(
                         Song(
@@ -298,7 +301,7 @@ class NeteaseSource @Inject constructor() {
                             durationMs = durationMs,
                             uri = Uri.parse("https://music.163.com/song/media/outer/url?id=$id.mp3"),
                             albumArtUri = pic?.let { Uri.parse(it) },
-                            sourcePath = "online://netease/$id",
+                            sourcePath = sourcePath,
                         )
                     )
                 }

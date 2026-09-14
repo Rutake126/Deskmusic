@@ -106,13 +106,14 @@ class PlaybackEngineImpl @Inject constructor(
                 controller.pause()
             }
             currentBusinessStatus = PlaybackStatus.Resolving
+            _events.emit(PlaybackEvent.IsPlayingChanged(false))
             _events.emit(PlaybackEvent.StatusChanged(PlaybackStatus.Resolving, request.generation))
         }
 
         // 1. 在 IO 线程异步解析物理直链
         val (playableCurrent, resolveResult) = withContext(ioDispatcher) {
             try {
-                playableResolver.buildPlayableMediaItemWithResult(plan.currentSong)
+                playableResolver.buildPlayableMediaItemWithResult(plan.currentSong, caller = "PLAYBACK")
             } catch (t: Throwable) {
                 Pair(null, com.deckmusic.app.data.playback.ResolveResult.Failed(t.message ?: "Unknown error", t))
             }
@@ -129,11 +130,27 @@ class PlaybackEngineImpl @Inject constructor(
         if (playableCurrent == null || !PlayableMediaItemResolver.isPlayableUri(playableCurrent.localConfiguration?.uri)) {
             val failureCause = when (resolveResult) {
                 is com.deckmusic.app.data.playback.ResolveResult.NoSource -> ResolveFailureCause.NotFound
-                is com.deckmusic.app.data.playback.ResolveResult.TemporaryFailure -> ResolveFailureCause.NetworkTemporary(resolveResult.message, resolveResult.cause)
+                is com.deckmusic.app.data.playback.ResolveResult.TemporaryFailure -> {
+                    val rootCause = resolveResult.cause
+                    val isRealNetwork = rootCause is java.io.IOException ||
+                        rootCause is java.net.SocketTimeoutException ||
+                        rootCause is java.net.UnknownHostException ||
+                        rootCause is java.net.ConnectException
+                    if (isRealNetwork) {
+                        ResolveFailureCause.NetworkTemporary(resolveResult.message, rootCause)
+                    } else {
+                        // 业务层直链未返回/VKey无PURL等，绝不能伪造为网络连接异常！
+                        ResolveFailureCause.PlaybackUnavailable(resolveResult.message)
+                    }
+                }
+                is com.deckmusic.app.data.playback.ResolveResult.AuthFailure -> ResolveFailureCause.HttpForbidden
+                is com.deckmusic.app.data.playback.ResolveResult.RateLimited -> ResolveFailureCause.RateLimited
+                is com.deckmusic.app.data.playback.ResolveResult.NetworkFailure -> ResolveFailureCause.NetworkTemporary(resolveResult.message, resolveResult.cause)
                 is com.deckmusic.app.data.playback.ResolveResult.StaleUrl -> ResolveFailureCause.StaleUrl(resolveResult.staleUri)
                 is com.deckmusic.app.data.playback.ResolveResult.Failed -> ResolveFailureCause.Unknown(resolveResult.cause ?: Throwable(resolveResult.message))
                 is com.deckmusic.app.data.playback.ResolveResult.Success -> ResolveFailureCause.Unknown(Throwable("Invalid playable URI"))
             }
+
             Log.e(TAG, "[RESOLVE_FAILURE] song=${plan.currentSong.title}, id=${plan.currentSong.id}, cause=$failureCause")
             _events.emit(
                 PlaybackEvent.ResolveFailure(
@@ -183,7 +200,18 @@ class PlaybackEngineImpl @Inject constructor(
             logPlayerOp("prepare", controller)
             controller.prepare()
             lastExecutedRequestId = request.requestId
-            // 注意：此处不在 prepare 阶段盲目 play()，等待 STATE_READY 校验 generation 确认媒体资源真正就绪
+
+            val targetVolume = playbackSettingsRepository.settings.value.volume
+            val fadeSeconds = playbackSettingsRepository.settings.value.fadeDurationSeconds
+            logPlayerOp("play(executePlan)", controller)
+            if (fadeSeconds > 0) {
+                controller.volume = 0f
+                controller.play()
+                fadeIn(controller, targetVolume, (fadeSeconds * 1000L).coerceAtMost(2500L))
+            } else {
+                controller.volume = targetVolume
+                controller.play()
+            }
         }
 
         val endMsg = "[EXECUTE_PLAN_END] song=${plan.currentSong.title}(id=${plan.currentSong.id}) reqId=${request.requestId} gen=${request.generation} state=${controller.playbackState} isPlaying=${controller.isPlaying} pwr=${controller.playWhenReady}"
@@ -348,7 +376,8 @@ class PlaybackEngineImpl @Inject constructor(
                 if (currentBusinessStatus != PlaybackStatus.Switching &&
                     currentBusinessStatus != PlaybackStatus.Stopped &&
                     currentBusinessStatus != PlaybackStatus.Idle &&
-                    currentBusinessStatus != PlaybackStatus.Resolving
+                    currentBusinessStatus != PlaybackStatus.Resolving &&
+                    currentBusinessStatus != PlaybackStatus.Preparing
                 ) {
                     PlaybackStatus.Paused
                 } else {

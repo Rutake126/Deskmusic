@@ -4,14 +4,22 @@ package com.deckmusic.app.data.playback
  * 音源健康与可用性状态枚举。
  */
 enum class SourceStatus {
-    UNKNOWN,         // 尚未检测（初始状态）
-    CHECKING,        // 正在异步检测中
-    AVAILABLE,       // 有可用音源（本地文件或已验证的在线物理直链）
-    TEMPORARY_ERROR, // 临时异常（网络超时、DNS、5xx、后台探测临时失败等，不进入 30 分钟冷却）
-    STALE_URL,       // 直链已失效（需要清除缓存重新解析）
-    UNAVAILABLE,     // 确认无可用音源（全网版权下架/明确不存在），进入 30 分钟冷却
-    EXPIRED,         // 音源直链或冷却期已过期
-    ERROR,           // 历史通用异常状态（兼容保留）
+    UNKNOWN,               // 尚未检测（初始状态）
+    CHECKING,              // 正在异步检测中
+    RESOLVING,             // 正在异步检测中 (规范别名)
+    AVAILABLE,             // 有可用音源（本地文件或已验证的在线物理直链）
+    TEMPORARY_ERROR,       // 临时异常（网络超时、DNS、5xx、后台探测临时失败等，不进入 30 分钟冷却）
+    TEMPORARILY_FAILED,    // 临时异常 (规范别名)
+    AUTH_REQUIRED,         // 认证/凭证失效或 104009，需刷新认证，不进入 30 分钟冷却
+    PERMISSION_DENIED,     // 权限或鉴权受限 (如 104003)
+    RATE_LIMITED,          // 请求频控
+    NETWORK_ERROR,         // 网络错误
+    NETWORK_FAILED,        // 网络失败 (规范别名)
+    STALE_URL,             // 直链已失效（需要清除缓存重新解析）
+    UNAVAILABLE,           // 确认无可用音源（全网版权下架/明确不存在），进入 30 分钟冷却
+    CONFIRMED_NO_SOURCE,   // 确认无音源 (规范别名)
+    EXPIRED,               // 音源直链或冷却期已过期
+    ERROR,                 // 历史通用异常状态（兼容保留）
 }
 
 /**
@@ -47,8 +55,8 @@ data class SongSourceInfo(
         if (status == SourceStatus.AVAILABLE) return false
         if (checkedAt <= 0L) return true
         val effectiveCooldown = when (status) {
-            SourceStatus.TEMPORARY_ERROR, SourceStatus.ERROR -> DEFAULT_TEMPORARY_COOLDOWN_MS
-            SourceStatus.UNAVAILABLE -> cooldownMs
+            SourceStatus.TEMPORARY_ERROR, SourceStatus.TEMPORARILY_FAILED, SourceStatus.ERROR, SourceStatus.AUTH_REQUIRED, SourceStatus.PERMISSION_DENIED, SourceStatus.RATE_LIMITED, SourceStatus.NETWORK_ERROR, SourceStatus.NETWORK_FAILED -> DEFAULT_TEMPORARY_COOLDOWN_MS
+            SourceStatus.UNAVAILABLE, SourceStatus.CONFIRMED_NO_SOURCE -> cooldownMs
             else -> 0L
         }
         return (System.currentTimeMillis() - checkedAt) > effectiveCooldown
@@ -57,11 +65,11 @@ data class SongSourceInfo(
     /**
      * 判断当前歌曲是否为已知明确不可用（用于自动跳歌过滤）。
      * - 本地歌曲永远不是 UNAVAILABLE。
-     * - 仅当明确确认为 UNAVAILABLE 且在冷却期内时返回 true。
+     * - 仅当明确确认为 UNAVAILABLE 或 CONFIRMED_NO_SOURCE 且在冷却期内时返回 true。
      */
     fun isKnownUnavailable(cooldownMs: Long = DEFAULT_UNAVAILABLE_COOLDOWN_MS): Boolean {
         if (isLocal) return false
-        if (status == SourceStatus.UNAVAILABLE) {
+        if (status == SourceStatus.UNAVAILABLE || status == SourceStatus.CONFIRMED_NO_SOURCE) {
             return !isExpired(cooldownMs)
         }
         return false

@@ -138,6 +138,7 @@ dependencies {
     testImplementation(libs.robolectric)
     testImplementation(libs.androidx.test.core)
     testImplementation(libs.androidx.test.ext.junit)
+    testImplementation("org.json:json:20240303")
 
     // ---------- Instrumented tests (Compose UI) ----------
     androidTestImplementation(libs.androidx.test.ext.junit)
@@ -145,3 +146,11 @@ dependencies {
     androidTestImplementation(libs.mockk.android)
     androidTestImplementation(libs.kotlinx.coroutines.test)
 }
+
+tasks.withType<Test>().configureEach {
+    // Ensure real org.json precedes mockable android jar so JSONObject parses correctly in unit tests
+    val jsonJars = classpath.filter { it.name.startsWith("json-") }
+    val otherJars = classpath.filter { !it.name.startsWith("json-") }
+    classpath = jsonJars + otherJars
+}
+
