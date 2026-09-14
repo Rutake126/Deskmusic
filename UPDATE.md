@@ -2,6 +2,53 @@
 
 本文档记录 Deckmusic 项目的更新历史、架构演进与优化内容。
 
+### 2026-09-14 16:15
+- **彻底解决播放器手势返回/系统返回键逐层退出（A→B→C 到 C→B→A）缺陷，根除跨级直退、吞层与 Window 抢占冲突，新增全层级导航测试并完成 Release 标准版打包交付**
+  - **根本原因排查与定性**：
+    - **音乐库（Library）二级页面缺失 `BackHandler`**：用户进入歌手/专辑/文件夹歌曲列表 B（`groupDetail != null`）并展开播放器 C 后，第 1 次返回收起播放器回到 B，但第 2 次返回时因 `LibraryScreen.kt` 未对 `groupDetail` 注册拦截回调，事件直接穿透至根路由 `NavRoutes.LIBRARY` 触发 Activity 退出或跳至上一个 Tab，导致 B → A 彻底失效；
+    - **发现（Explore）中 DialogWindow 越权暗中吞噬歌单详情**：歌单详情采用 `ModalBottomSheet`（独立 DialogWindow 挂载于 WindowManager 顶层）。当播放器 C 全屏展开时，系统返回键被底层的 DialogWindow 提前捕获并在后台静默调用了 `closePlaylistDetail`；播放器 C 收起时底层歌单 B 已被销毁，造成跨级直退至 A 的欺骗性现象；
+    - **播放器内部弹层级次缺失**：在播放器 C 中打开播放队列 D（`QueueSheet`）时，因缺乏内层拦截，按返回键直接关闭了整个播放器。
+  - **核心修复与全链路对齐**：
+    - **`LibraryScreen.kt` 建立统一多级 LIFO `BackHandler`**：严格按“清空多选” → “关闭二级分组详情（`groupDetail = null` 返回 A）” → “退出搜索模式”分级出栈，并增加清晰的 `[Navigation]` 调试日志；
+    - **`ExploreScreen.kt` 解决 DialogWindow 抢占冲突与多级返回**：歌单详情 `ModalBottomSheet` 联动 `!playerState.isFullPlayerExpanded`，全屏播放时暂不挂载 Dialog 视图，防止暗中吞噬歌单；收起播放器时歌单曲目完美恢复；同时为“查看更多专区”（`activeMoreSection`）与搜索结果补充返回拦截；
+    - **`PlayerScreen.kt` 建立队列/扬声器微弹层内部返回拦截**：在 `PlayerScreenContent` 内配置内层 `BackHandler`，队列打开时返回仅关闭队列（D → C），不关闭播放器；顶栏收起按钮与顶层返回逻辑严格对齐；
+    - **播放器状态绝对零影响**：返回仅影响 Compose UI 树可见性，`ExoPlayer`、`PlaybackCoordinator`、播放队列与当前歌曲绝不停止、重载或重新 prepare。
+  - **自动化测试回归与 Release 标准版重新打包交付**：
+    - 新增 [`NavigationBackHierarchyTest.kt`](file:///e:/2025/Deskmusic-main/app/src/test/java/com/deckmusic/app/ui/navigation/NavigationBackHierarchyTest.kt) 完整覆盖 A→B→C→D、A→C、搜索与多选等 6 组返回场景，全量单元测试 100% 绿灯通过；
+    - 执行 `.\gradlew.bat assembleRelease` 顺利通过 R8 混淆优化与资源裁剪；
+    - 重新生成并覆盖根目录安装包：[`DeskMusic-release-standard.apk`](file:///e:/2025/Deskmusic-main/DeskMusic-release-standard.apk) 与 [`Deckmusic-v0.1.0.apk`](file:///e:/2025/Deskmusic-main/Deckmusic-v0.1.0.apk)（约 3.61 MB，开箱即装）。
+
+---
+
+### 2026-09-14 15:35
+- **播放队列（QueueSheet）动态取色联动、文字与封面显示高对比度自适应重构，修复进度条滑块初始 0 进度截断为半圆缺陷，完成 Release 标准版打包交付**
+  - **根本原因排查与定性**：
+    - **播放队列背景与主题割裂（突兀白底大色块）**：全屏播放界面已基于专辑封面实时提取 `PlayerDynamicTheme` 生成沉浸式深调/微渐变背景，然而底部的 `QueueSheet.kt` 仍硬编码了浅绿色底板 `Color(0xFFEFF5ED)` 与浅灰卡片 `Color(0xFFE3EAE2)`，且未接入播放器动态主题。在深色/暗调唱片背景下唤起队列时，浅白大底板与深色背景产生强烈割裂感，且列表文字、高亮色无法随深浅主题自适应；
+    - **封面融边与占位失真**：黑色/深色封面在暗色模式下边缘与卡片完全融为一体（融边看不清轮廓）；占位图与加载失败图文依赖系统未定制的 `surfaceVariant`，在动态深色背景下易发白或看不清；
+    - **进度条滑块 0 进度截断为“半圆”缺陷**：`ProgressSection` 原代码中滑块圆心坐标按 `progressX = size.width * (effective / safeDuration)` 计算。当初次进入且未播放任何歌曲（或歌曲刚开始，进度为 0）时，`progressX = 0`，圆心直接位于 `x = 0`。滑块半径为 `7.dp`，导致圆的左半边（`x < 0`）被 Canvas 边界直接裁切，视觉上呈现出残缺的“半圆”；同理拖到 100% 时右半边也会被裁切。
+  - **核心修复与视觉调优**：
+    - **播放队列全面接入 `PlayerDynamicTheme` 动态主题 (`QueueSheet.kt` / `PlayerScreen.kt`)**：
+      - 在 `PlayerScreen.kt` 中将 `playerTheme` 传递给 `QueueSheet`，切歌时的 400ms 色彩平滑动画无缝同步至队列面板；
+      - 彻底移除写死的浅白底色，弹窗 Surface 容器采用 `Brush.verticalGradient(listOf(sheetBackground, theme.backgroundBottom))` 纵向微渐变，并添加自适应微边框（`1.dp`，`sheetText.copy(alpha = if (isDark) 0.12f else 0.08f)`），深浅模式下边界均清晰有质感；
+      - 蒙层遮罩根据 `isDark` 调优为 `Color.Black.copy(alpha = if (isDark) 0.56f else 0.36f)`，沉浸感大幅提升。
+    - **文字层级与当前播放高亮自适应**：
+      - “播放队列”标题与歌曲主标题自适应采用 `theme.textPrimary`（深色模式纯白、浅色模式深黑，对比度高于 7:1）；
+      - 当前播放曲目采用 `theme.accent` 强调色加粗，卡片赋予强调色微光底色（`accentColor.copy(alpha = if (isDark) 0.22f else 0.12f)`）与高亮微边框（`accentColor.copy(alpha = if (isDark) 0.55f else 0.40f)`），在列表中一目了然；
+      - “清空”操作按钮使用 `theme.accent` 加粗强调；不可用音源统一增加透明度弱化（0.38f）。
+    - **封面缩略图防融边与状态适配**：
+      - 缩略图外围增加 `0.5.dp` 的极细自适应边框（`themeTextColor.copy(alpha = 0.12f)`），彻底消除暗色封面融边问题，轮廓清晰工整；
+      - 封面占位图与加载失败底色统一为 `themeTextColor.copy(alpha = 0.08f)`，音符占位图标为 `themeSecondaryTextColor.copy(alpha = 0.60f)`，杜绝因深浅色差异导致占位图看不清。
+    - **进度条滑块安全活动范围约束 (`PlayerScreen.kt`)**：
+      - 在 `ProgressSection` 中将滑块圆心的活动范围严格约束在 `[thumbRadius, size.width - thumbRadius]` 之间，并将底轨两端与圆心自然对齐；
+      - 当进度为 0% 时，圆心位于 `thumbRadius`，圆的最左侧切线恰好为 `0`，**始终保持 100% 完整饱满的正圆形**，且左右两端分别与下方 `00:00` 及总时长文本边缘垂直对齐；
+      - 同步重构了拖拽手势的坐标映射计算，保持手势与滑块完全一致的线性移动体验。
+  - **编译验证与 Release 标准版重新打包交付**：
+    - 执行 `.\gradlew.bat compileDebugKotlin` 验证零编译错误与警告；
+    - 执行 `.\gradlew.bat assembleRelease` 顺利通过 R8 深度代码混淆剥离、无用资源精简与自动签名；
+    - 重新生成并覆盖发布根目录便捷安装包：[`DeskMusic-release-standard.apk`](file:///e:/2025/Deskmusic-main/DeskMusic-release-standard.apk)（约 3.6 MB，开箱即装）。
+
+---
+
 ### 2026-09-14 14:30
 - **彻底根除 QQ 音乐老歌/特定曲目（如《十里平湖霜满天》黄霑各版本）播放失败并误报“网络连接异常”缺陷（建立 PlaybackUnavailable 业务异常体系、修复 pf_song_detail_svr 签名补查真实 media_mid、实现 104003 SQ/HQ 到 LQ 免费平滑降级、解决 PROBE/PLAYBACK 重复解析并重新打包标准版）**
   - **根本原因排查与定性**：

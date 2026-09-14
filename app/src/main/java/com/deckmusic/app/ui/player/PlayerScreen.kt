@@ -191,13 +191,17 @@ fun PlayerScreen(
     val state by viewModel.state.collectAsStateWithLifecycle()
 
     BackHandler(enabled = state.isFullPlayerExpanded) {
+        android.util.Log.d("Navigation", "[Navigation] PlayerScreen BACK_REQUEST: collapseFullPlayer -> previous")
         viewModel.collapseFullPlayer()
     }
 
     if (state.isFullPlayerExpanded) {
         PlayerScreenContent(
             state = state,
-            onCollapse = viewModel::collapseFullPlayer,
+            onCollapse = {
+                android.util.Log.d("Navigation", "[Navigation] PlayerScreen onCollapse button clicked: collapseFullPlayer -> previous")
+                viewModel.collapseFullPlayer()
+            },
             onSeek = viewModel::seekTo,
             onCyclePlayMode = viewModel::cyclePlayMode,
             onPrevious = viewModel::previous,
@@ -245,6 +249,28 @@ private fun PlayerScreenContent(
     var coverStyle by remember { mutableStateOf(CoverDisplayStyle.VINYL) }
     var displayMode by remember { mutableStateOf(PlayerDisplayMode.COVER) }
     val displayModeInteractionSource = remember { MutableInteractionSource() }
+
+    val isInnerSheetOpen = showQueueSheet || showSpeakerSheet || showSleepDialog
+    BackHandler(enabled = isInnerSheetOpen) {
+        android.util.Log.d(
+            "Navigation",
+            "[Navigation] PlayerScreenContent BACK_REQUEST queue=$showQueueSheet speaker=$showSpeakerSheet sleep=$showSleepDialog"
+        )
+        when {
+            showSleepDialog -> {
+                android.util.Log.d("Navigation", "[Navigation] POP: sleepDialog -> player")
+                showSleepDialog = false
+            }
+            showQueueSheet -> {
+                android.util.Log.d("Navigation", "[Navigation] POP: queueSheet -> player")
+                showQueueSheet = false
+            }
+            showSpeakerSheet -> {
+                android.util.Log.d("Navigation", "[Navigation] POP: speakerSheet -> player")
+                showSpeakerSheet = false
+            }
+        }
+    }
 
     val playerTheme = rememberPlayerDynamicTheme(albumArtUri = state.currentSong?.albumArtUri)
 
@@ -566,6 +592,7 @@ private fun PlayerScreenContent(
             onClearQueue()
             showQueueSheet = false
         },
+        theme = playerTheme,
     )
     SpeakerSheet(
         visible = showSpeakerSheet,
@@ -1598,14 +1625,18 @@ private fun ProgressSection(
                 .height(32.dp)
                 .pointerInput(enabled, safeDuration) {
                     if (!enabled) return@pointerInput
+                    val thumbRadiusPx = 7.dp.toPx()
+                    val minX = thumbRadiusPx
+                    val maxX = (size.width - thumbRadiusPx).coerceAtLeast(minX + 1f)
+                    val calculateFraction: (Float) -> Float = { x ->
+                        ((x - minX) / (maxX - minX)).coerceIn(0f, 1f)
+                    }
                     detectDragGestures(
                         onDragStart = { offset ->
-                            val width = size.width.toFloat().coerceAtLeast(1f)
-                            seekToFraction(offset.x / width)
+                            dragValue = (safeDuration * calculateFraction(offset.x))
                         },
                         onDrag = { change, _ ->
-                            val width = size.width.toFloat().coerceAtLeast(1f)
-                            seekToFraction(change.position.x / width)
+                            dragValue = (safeDuration * calculateFraction(change.position.x))
                         },
                         onDragEnd = {
                             dragValue?.let { onSeek(it.toLong()) }
@@ -1618,25 +1649,32 @@ private fun ProgressSection(
                 }
         ) {
             val centerY = size.height / 2f
-            val progressX = size.width * (effective / safeDuration.toFloat())
+            val thumbRadius = 7.dp.toPx()
+            val startX = thumbRadius
+            val endX = (size.width - thumbRadius).coerceAtLeast(startX + 1f)
+            val trackWidth = endX - startX
+            val fraction = (effective / safeDuration.toFloat()).coerceIn(0f, 1f)
+            val progressX = startX + fraction * trackWidth
             val strokeWidth = 3.dp.toPx()
             drawLine(
                 color = track,
-                start = Offset(0f, centerY),
-                end = Offset(size.width, centerY),
+                start = Offset(startX, centerY),
+                end = Offset(endX, centerY),
                 strokeWidth = strokeWidth,
                 cap = StrokeCap.Round,
             )
-            drawLine(
-                color = accent,
-                start = Offset(0f, centerY),
-                end = Offset(progressX, centerY),
-                strokeWidth = strokeWidth,
-                cap = StrokeCap.Round,
-            )
+            if (progressX > startX) {
+                drawLine(
+                    color = accent,
+                    start = Offset(startX, centerY),
+                    end = Offset(progressX, centerY),
+                    strokeWidth = strokeWidth,
+                    cap = StrokeCap.Round,
+                )
+            }
             drawCircle(
                 color = accent,
-                radius = 7.dp.toPx(),
+                radius = thumbRadius,
                 center = Offset(progressX, centerY),
             )
         }

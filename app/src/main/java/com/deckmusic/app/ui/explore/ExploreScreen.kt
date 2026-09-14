@@ -2,6 +2,7 @@ package com.deckmusic.app.ui.explore
 
 import android.app.Activity
 import android.widget.Toast
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
@@ -192,6 +193,19 @@ fun ExploreScreen(
         }
     }
 
+    val isMoreSectionActive = activeMoreSection != null && !playerState.isFullPlayerExpanded
+    val isSearchActive = (state.hasSearched || state.isSearching) && !playerState.isFullPlayerExpanded && !isMoreSectionActive && state.selectedPlaylistDetail == null
+
+    BackHandler(enabled = isMoreSectionActive) {
+        android.util.Log.d("Navigation", "[Navigation] ExploreScreen POP: activeMoreSection -> root")
+        activeMoreSection = null
+    }
+
+    BackHandler(enabled = isSearchActive) {
+        android.util.Log.d("Navigation", "[Navigation] ExploreScreen POP: clearSearch -> root")
+        viewModel.clearSearch()
+    }
+
     Column(
         modifier = modifier
             .fillMaxSize()
@@ -377,10 +391,16 @@ fun ExploreScreen(
     }
 
     // 歌单曲目详情 Bottom Sheet
-    if (state.selectedPlaylistDetail != null || state.isLoadingDetail) {
+    // 当全屏播放器展开时，临时卸载该 Dialog 视图，避免独立 DialogWindow 拦截并抢占系统/手势返回事件导致歌单状态在底层被暗中销毁。
+    // 收起播放器时，若 selectedPlaylistDetail 仍在，BottomSheet 立即无缝复显。
+    val isPlaylistDetailVisible = (state.selectedPlaylistDetail != null || state.isLoadingDetail) && !playerState.isFullPlayerExpanded
+    if (isPlaylistDetailVisible) {
         val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
         ModalBottomSheet(
-            onDismissRequest = viewModel::closePlaylistDetail,
+            onDismissRequest = {
+                android.util.Log.d("Navigation", "[Navigation] ExploreScreen POP: closePlaylistDetail -> root")
+                viewModel.closePlaylistDetail()
+            },
             sheetState = sheetState,
             containerColor = MaterialTheme.colorScheme.surface,
             contentColor = MaterialTheme.colorScheme.onSurface,

@@ -217,13 +217,35 @@ fun LibraryScreen(
         }
     }
 
-    if (isSearchMode) {
-        BackHandler {
-            isSearchActive = false
-            searchFocused = false
-            viewModel.onSearchQueryChange("")
-            viewModel.setOnlineSourceFilter(OnlineSourceFilter.ALL)
+    val hasSelection = state.selectedSongIds.isNotEmpty()
+    val hasGroupDetail = groupDetail != null
+    val isBackIntercepted = hasSelection || hasGroupDetail || isSearchMode
+
+    BackHandler(enabled = isBackIntercepted) {
+        android.util.Log.d(
+            "Navigation",
+            "[Navigation] LibraryScreen BACK_REQUEST hasSelection=$hasSelection, hasGroupDetail=$hasGroupDetail, isSearchMode=$isSearchMode"
+        )
+        when {
+            hasSelection -> {
+                android.util.Log.d("Navigation", "[Navigation] POP: clearSelection")
+                viewModel.clearSelection()
+            }
+            hasGroupDetail -> {
+                android.util.Log.d("Navigation", "[Navigation] POP: groupDetail '${groupDetail?.title}' -> root")
+                groupDetail = null
+            }
+            isSearchMode -> {
+                android.util.Log.d("Navigation", "[Navigation] POP: searchMode -> root")
+                isSearchActive = false
+                searchFocused = false
+                viewModel.onSearchQueryChange("")
+                viewModel.setOnlineSourceFilter(OnlineSourceFilter.ALL)
+            }
         }
+    }
+
+    if (isSearchMode) {
 
         Column(
             modifier = modifier

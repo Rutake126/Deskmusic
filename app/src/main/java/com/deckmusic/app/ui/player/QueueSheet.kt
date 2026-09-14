@@ -47,6 +47,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.SubcomposeAsyncImage
+import androidx.compose.foundation.border
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.graphics.Brush
 import com.deckmusic.app.R
 import com.deckmusic.app.data.model.Song
 import com.deckmusic.app.ui.theme.MotionSpec
@@ -62,13 +65,15 @@ fun QueueSheet(
     onSongClick: (List<Song>, Int) -> Unit,
     onRemoveSong: (Long) -> Unit,
     onClearQueue: () -> Unit,
+    theme: PlayerDynamicTheme = PlayerDynamicTheme.Default,
 ) {
     val displaySongs = if (queue.isNotEmpty()) queue else librarySongs
     val scrimInteractionSource = remember { MutableInteractionSource() }
-    val sheetBackground = Color(0xFFEFF5ED)
-    val sheetText = Color(0xFF171D18)
-    val sheetSecondaryText = sheetText.copy(alpha = 0.62f)
-    val queueAccent = Color(0xFF4E6354)
+    val sheetBackground = theme.surface
+    val sheetText = theme.textPrimary
+    val sheetSecondaryText = theme.textSecondary
+    val queueAccent = theme.accent
+    val isDark = theme.isDark
 
     Box(
         modifier = Modifier.fillMaxSize(),
@@ -82,7 +87,7 @@ fun QueueSheet(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(Color(0xFF2B322D).copy(alpha = 0.24f))
+                    .background(Color.Black.copy(alpha = if (isDark) 0.56f else 0.36f))
                     .clickable(
                         interactionSource = scrimInteractionSource,
                         indication = null,
@@ -111,54 +116,78 @@ fun QueueSheet(
                 transformOrigin = TransformOrigin(0.5f, 1f),
             ),
         ) {
+            val sheetShape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
             Surface(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .border(
+                        width = 1.dp,
+                        color = sheetText.copy(alpha = if (isDark) 0.12f else 0.08f),
+                        shape = sheetShape,
+                    ),
                 color = sheetBackground,
                 contentColor = sheetText,
-                tonalElevation = 0.dp,
-                shadowElevation = 10.dp,
-                shape = RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp),
+                tonalElevation = 6.dp,
+                shadowElevation = 16.dp,
+                shape = sheetShape,
             ) {
-                Column(
+                Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .navigationBarsPadding()
-                        .padding(top = 10.dp, bottom = 18.dp),
+                        .background(
+                            Brush.verticalGradient(
+                                colors = listOf(
+                                    sheetBackground,
+                                    theme.backgroundBottom,
+                                ),
+                            ),
+                        ),
                 ) {
-                    QueueSheetHandle()
-                    QueueSheetHeader(
-                        songCount = displaySongs.size,
-                        textColor = sheetText,
-                        secondaryTextColor = sheetSecondaryText,
-                        accentColor = queueAccent,
-                        onClearQueue = onClearQueue,
-                    )
-                    if (displaySongs.isEmpty()) {
-                        Text(
-                            text = stringResource(R.string.player_queue_empty),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = sheetSecondaryText,
-                            modifier = Modifier.padding(horizontal = 22.dp, vertical = 28.dp),
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .navigationBarsPadding()
+                            .padding(top = 10.dp, bottom = 18.dp),
+                    ) {
+                        QueueSheetHandle(
+                            handleColor = sheetSecondaryText.copy(alpha = 0.35f),
                         )
-                    } else {
-                        LazyColumn(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(400.dp),
-                            contentPadding = PaddingValues(start = 22.dp, end = 22.dp, top = 12.dp, bottom = 12.dp),
-                            verticalArrangement = Arrangement.spacedBy(10.dp),
-                        ) {
-                            itemsIndexed(displaySongs, key = { _, song -> song.id }) { index, song ->
-                                val status = sourceStatuses[song.id] ?: com.deckmusic.app.data.playback.SourceStatus.UNKNOWN
-                                QueueSongRow(
-                                    song = song,
-                                    isCurrent = currentSong?.id == song.id,
-                                    sourceStatus = status,
-                                    textColor = sheetText,
-                                    secondaryTextColor = sheetSecondaryText,
-                                    onClick = { onSongClick(displaySongs, index) },
-                                    onRemove = { onRemoveSong(song.id) },
-                                )
+                        QueueSheetHeader(
+                            songCount = displaySongs.size,
+                            textColor = sheetText,
+                            secondaryTextColor = sheetSecondaryText,
+                            accentColor = queueAccent,
+                            onClearQueue = onClearQueue,
+                        )
+                        if (displaySongs.isEmpty()) {
+                            Text(
+                                text = stringResource(R.string.player_queue_empty),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = sheetSecondaryText,
+                                modifier = Modifier.padding(horizontal = 22.dp, vertical = 28.dp),
+                            )
+                        } else {
+                            LazyColumn(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(400.dp),
+                                contentPadding = PaddingValues(start = 22.dp, end = 22.dp, top = 12.dp, bottom = 12.dp),
+                                verticalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                itemsIndexed(displaySongs, key = { _, song -> song.id }) { index, song ->
+                                    val status = sourceStatuses[song.id] ?: com.deckmusic.app.data.playback.SourceStatus.UNKNOWN
+                                    QueueSongRow(
+                                        song = song,
+                                        isCurrent = currentSong?.id == song.id,
+                                        sourceStatus = status,
+                                        textColor = sheetText,
+                                        secondaryTextColor = sheetSecondaryText,
+                                        accentColor = queueAccent,
+                                        isDark = isDark,
+                                        onClick = { onSongClick(displaySongs, index) },
+                                        onRemove = { onRemoveSong(song.id) },
+                                    )
+                                }
                             }
                         }
                     }
@@ -169,7 +198,9 @@ fun QueueSheet(
 }
 
 @Composable
-private fun QueueSheetHandle() {
+private fun QueueSheetHandle(
+    handleColor: Color,
+) {
     Box(
         modifier = Modifier
             .fillMaxWidth()
@@ -180,7 +211,7 @@ private fun QueueSheetHandle() {
             modifier = Modifier
                 .size(width = 38.dp, height = 4.dp)
                 .clip(RoundedCornerShape(50))
-                .background(Color(0xFF737873).copy(alpha = 0.42f)),
+                .background(handleColor),
         )
     }
 }
@@ -213,7 +244,11 @@ private fun QueueSheetHeader(
             )
         }
         TextButton(onClick = onClearQueue) {
-            Text(text = "清空", color = accentColor)
+            Text(
+                text = "清空",
+                color = accentColor,
+                fontWeight = FontWeight.SemiBold,
+            )
         }
     }
 }
@@ -225,17 +260,30 @@ private fun QueueSongRow(
     sourceStatus: com.deckmusic.app.data.playback.SourceStatus = com.deckmusic.app.data.playback.SourceStatus.UNKNOWN,
     textColor: Color,
     secondaryTextColor: Color,
+    accentColor: Color,
+    isDark: Boolean,
     onClick: () -> Unit,
     onRemove: () -> Unit,
 ) {
     val rowInteractionSource = remember { MutableInteractionSource() }
-    val rowShape = RoundedCornerShape(9.dp)
+    val rowShape = RoundedCornerShape(12.dp)
     val isUnavailable = sourceStatus == com.deckmusic.app.data.playback.SourceStatus.UNAVAILABLE
     val isChecking = sourceStatus == com.deckmusic.app.data.playback.SourceStatus.CHECKING
 
+    // 卡片背景与边框自适应动态提取色与当前播放状态
+    val rowBg = when {
+        isCurrent -> accentColor.copy(alpha = if (isDark) 0.22f else 0.12f)
+        isUnavailable -> textColor.copy(alpha = if (isDark) 0.03f else 0.02f)
+        else -> textColor.copy(alpha = if (isDark) 0.08f else 0.04f)
+    }
+    val rowBorderColor = when {
+        isCurrent -> accentColor.copy(alpha = if (isDark) 0.55f else 0.40f)
+        else -> textColor.copy(alpha = if (isDark) 0.08f else 0.05f)
+    }
+
     val titleColor = when {
-        isCurrent -> Color(0xFF4E6354)
-        isUnavailable -> textColor.copy(alpha = 0.40f)
+        isCurrent -> accentColor
+        isUnavailable -> textColor.copy(alpha = 0.38f)
         else -> textColor
     }
 
@@ -244,13 +292,18 @@ private fun QueueSongRow(
         isChecking -> "${song.artist}  •  检测音源中…"
         else -> song.artist
     }
-    val subtitleColor = if (isUnavailable) secondaryTextColor.copy(alpha = 0.40f) else secondaryTextColor
+    val subtitleColor = when {
+        isCurrent -> secondaryTextColor.copy(alpha = 0.90f)
+        isUnavailable -> secondaryTextColor.copy(alpha = 0.38f)
+        else -> secondaryTextColor
+    }
 
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .clip(rowShape)
-            .background(Color(0xFFE3EAE2), rowShape)
+            .border(width = if (isCurrent) 1.dp else 0.5.dp, color = rowBorderColor, shape = rowShape)
+            .background(rowBg, rowShape)
             .clickable(
                 interactionSource = rowInteractionSource,
                 indication = null,
@@ -259,7 +312,12 @@ private fun QueueSongRow(
             .padding(start = 10.dp, end = 6.dp, top = 10.dp, bottom = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        QueueAlbumArtThumbnail(albumArtUri = song.albumArtUri, isDimmed = isUnavailable)
+        QueueAlbumArtThumbnail(
+            albumArtUri = song.albumArtUri,
+            isDimmed = isUnavailable,
+            themeTextColor = textColor,
+            themeSecondaryTextColor = secondaryTextColor,
+        )
         Row(
             modifier = Modifier
                 .weight(1f)
@@ -271,7 +329,7 @@ private fun QueueSongRow(
                     text = song.title,
                     style = MaterialTheme.typography.titleSmall,
                     color = titleColor,
-                    fontWeight = FontWeight.SemiBold,
+                    fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.SemiBold,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -288,7 +346,7 @@ private fun QueueSongRow(
             Icon(
                 imageVector = Icons.Filled.Close,
                 contentDescription = null,
-                tint = secondaryTextColor.copy(alpha = 0.55f),
+                tint = secondaryTextColor.copy(alpha = 0.60f),
                 modifier = Modifier.size(20.dp),
             )
         }
@@ -299,23 +357,22 @@ private fun QueueSongRow(
 private fun QueueAlbumArtThumbnail(
     albumArtUri: Uri?,
     isDimmed: Boolean = false,
+    themeTextColor: Color,
+    themeSecondaryTextColor: Color,
     modifier: Modifier = Modifier,
 ) {
     val size = 52.dp
-    val placeholderBg = MaterialTheme.colorScheme.surfaceVariant
-    val placeholderFg = MaterialTheme.colorScheme.onSurfaceVariant
+    val placeholderBg = themeTextColor.copy(alpha = 0.08f)
+    val placeholderFg = themeSecondaryTextColor.copy(alpha = 0.60f)
     val thumbnailShape = RoundedCornerShape(8.dp)
-    val boxModifier = if (isDimmed) {
-        modifier
-            .size(size)
-            .clip(thumbnailShape)
-            .background(placeholderBg.copy(alpha = 0.5f))
-    } else {
-        modifier
-            .size(size)
-            .clip(thumbnailShape)
-            .background(placeholderBg)
-    }
+    val outlineBorderColor = themeTextColor.copy(alpha = 0.12f)
+
+    val boxModifier = modifier
+        .size(size)
+        .clip(thumbnailShape)
+        .border(width = 0.5.dp, color = outlineBorderColor, shape = thumbnailShape)
+        .background(if (isDimmed) placeholderBg.copy(alpha = 0.4f) else placeholderBg)
+
     Box(
         modifier = boxModifier,
         contentAlignment = Alignment.Center,
@@ -327,7 +384,8 @@ private fun QueueAlbumArtThumbnail(
                 contentScale = ContentScale.Crop,
                 modifier = Modifier
                     .fillMaxSize()
-                    .clip(thumbnailShape),
+                    .clip(thumbnailShape)
+                    .then(if (isDimmed) Modifier.alpha(0.45f) else Modifier),
                 loading = {
                     Icon(
                         imageVector = Icons.Filled.MusicNote,
