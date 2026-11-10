@@ -2,6 +2,7 @@
 
 > **致谢**：
 > 本项目的开发离不开开源社区的灵感与技术积累，在此特别致谢以下优秀的开源项目：
+> - [PrismalAGSL](https://github.com/styropyr0/PrismalAGSL)：Jetpack Compose 的液体玻璃——在旧版安卓上支持背景采样、模糊、边缘折射、镜面高光和交互式玻璃控制，并可自动降解。
 > - [AndroidLiquidGlass](https://github.com/Kyant0/AndroidLiquidGlass)：提供了精致的液态玻璃材质物理交互与凸透镜折射渲染参考。
 > - [FuoEvolve](https://github.com/feeluown/FuoEvolve)：提供了优秀的在线音源接口契约设计与加解密参考。
 > - [NeriPlayer](https://github.com/cwuom/NeriPlayer)：提供了精致优雅的播放器交互体验与架构设计参考。

@@ -181,6 +181,8 @@ private fun AboutMainView(
         // Section 3: 致谢（合并为一个白框栏，去掉“开源项目”与“AI 协同”小字，两个开源在前、两个AI在后，共四个内容）
         AboutGroupTitle("致谢")
         AboutSection {
+            AboutTextRow(text = "PrismalAGSL")
+            AboutDivider()
             AboutTextRow(text = "FuoEvolve")
             AboutDivider()
             AboutTextRow(text = "NeriPlayer")
