@@ -1,0 +1,83 @@
+uniform shader content;
+
+uniform float2 size;
+uniform float2 offset;
+uniform float4 cornerRadii;
+uniform float refractionHeight;
+uniform float refractionAmount;
+uniform float depthEffect;
+uniform float chromaticAberration;
+
+float prismalArcLift(float x) {
+    x = clamp(x, -1.0, 1.0);
+    return 1.0 - sqrt(max(0.0, 1.0 - x * x));
+}
+
+half4 main(float2 coord) {
+    if (refractionHeight <= 0.001 || abs(refractionAmount) <= 0.001) {
+        return content.eval(coord);
+    }
+
+    float2 halfSize = size * 0.5;
+    float2 centeredCoord = (coord + offset) - halfSize;
+    float radius = prismalCornerRadiusAt(coord, cornerRadii);
+    
+    float sd = prismalSdRoundRect(centeredCoord, halfSize, radius);
+    if (-sd >= refractionHeight) {
+        return content.eval(coord);
+    }
+    sd = min(sd, 0.0);
+    
+    float normDist = clamp(1.0 - -sd / refractionHeight, 0.0, 1.0);
+    float d = prismalArcLift(normDist) * refractionAmount;
+    float gradRadius = min(radius * 1.5, min(halfSize.x, halfSize.y));
+    
+    float centerLen = length(centeredCoord);
+    float2 centerNorm = centerLen > 0.0001 ? (centeredCoord / centerLen) : float2(0.0);
+    float2 rawGrad = prismalGradSdRoundRect(centeredCoord, halfSize, gradRadius) + depthEffect * centerNorm;
+    float gradLen = length(rawGrad);
+    float2 grad = gradLen > 0.0001 ? (rawGrad / gradLen) : float2(0.0);
+    
+    float2 maxCoord = max(size - float2(1.0), float2(0.0));
+    float2 refractedCoord = clamp(coord + d * grad, float2(0.0), maxCoord);
+    float safeHalfX = max(halfSize.x, 0.001);
+    float safeHalfY = max(halfSize.y, 0.001);
+    float dispersionIntensity = chromaticAberration * clamp((centeredCoord.x * centeredCoord.y) / (safeHalfX * safeHalfY), -2.0, 2.0);
+    float2 dispersedCoord = d * grad * dispersionIntensity;
+    
+    half4 color = half4(0.0);
+    
+    half4 red = content.eval(clamp(refractedCoord + dispersedCoord, float2(0.0), maxCoord));
+    color.r += red.r / 3.5;
+    color.a += red.a / 7.0;
+    
+    half4 orange = content.eval(clamp(refractedCoord + dispersedCoord * (2.0 / 3.0), float2(0.0), maxCoord));
+    color.r += orange.r / 3.5;
+    color.g += orange.g / 7.0;
+    color.a += orange.a / 7.0;
+    
+    half4 yellow = content.eval(clamp(refractedCoord + dispersedCoord * (1.0 / 3.0), float2(0.0), maxCoord));
+    color.r += yellow.r / 3.5;
+    color.g += yellow.g / 3.5;
+    color.a += yellow.a / 7.0;
+    
+    half4 green = content.eval(refractedCoord);
+    color.g += green.g / 3.5;
+    color.a += green.a / 7.0;
+    
+    half4 cyan = content.eval(clamp(refractedCoord - dispersedCoord * (1.0 / 3.0), float2(0.0), maxCoord));
+    color.g += cyan.g / 3.5;
+    color.b += cyan.b / 3.0;
+    color.a += cyan.a / 7.0;
+    
+    half4 blue = content.eval(clamp(refractedCoord - dispersedCoord * (2.0 / 3.0), float2(0.0), maxCoord));
+    color.b += blue.b / 3.0;
+    color.a += blue.a / 7.0;
+    
+    half4 purple = content.eval(clamp(refractedCoord - dispersedCoord, float2(0.0), maxCoord));
+    color.r += purple.r / 7.0;
+    color.b += purple.b / 3.0;
+    color.a += purple.a / 7.0;
+    
+    return color;
+}

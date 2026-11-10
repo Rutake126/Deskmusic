@@ -12,6 +12,9 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.StringRes
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.animateColorAsState
@@ -479,6 +482,7 @@ private fun PlayerScreenContent(
                                             onSeek = onSeek,
                                             onSearchLyrics = onSearchLyrics,
                                             onAdjustLyricOffset = onAdjustLyricOffset,
+                                            onSwitchToCover = { displayMode = PlayerDisplayMode.COVER },
                                             modifier = Modifier.fillMaxSize(),
                                         )
 
@@ -877,6 +881,7 @@ private fun LyricsDisplay(
     onSeek: (Long) -> Unit,
     onSearchLyrics: () -> Unit,
     onAdjustLyricOffset: (Long) -> Unit,
+    onSwitchToCover: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     Box(
@@ -908,6 +913,7 @@ private fun LyricsDisplay(
                 textPrimary = textPrimary,
                 textSecondary = textSecondary,
                 onSeek = onSeek,
+                onSwitchToCover = onSwitchToCover,
             )
         }
     }
@@ -950,6 +956,7 @@ private fun EmptyLyricsState(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun LyricsList(
     lyrics: com.deckmusic.app.data.model.Lyrics,
@@ -958,8 +965,10 @@ private fun LyricsList(
     textPrimary: Color,
     textSecondary: Color,
     onSeek: (Long) -> Unit,
+    onSwitchToCover: () -> Unit,
 ) {
     val alignedLines = remember(lyrics) { lyrics.getAlignedLines() }
+    val haptics = LocalHapticFeedback.current
 
     // 局部平滑插值时钟，与主播放器全局刷新解耦
     var smoothPositionMs by remember { mutableLongStateOf(progressMs) }
@@ -1002,7 +1011,15 @@ private fun LyricsList(
         }
     }
 
-    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+    BoxWithConstraints(
+        modifier = Modifier
+            .fillMaxSize()
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = onSwitchToCover,
+            ),
+    ) {
         val centerPadding = ((maxHeight - 72.dp) / 2).coerceAtLeast(0.dp)
 
         LazyColumn(
@@ -1023,7 +1040,27 @@ private fun LyricsList(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(12.dp))
-                        .clickable { onSeek(line.startTimeMs) }
+                        .combinedClickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                            onClick = {
+                                if (isUserInteracting) {
+                                    // 用户滑动翻阅歌词时：点击该行立即定位跳转播放
+                                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    onSeek(line.startTimeMs)
+                                    isUserInteracting = false
+                                } else {
+                                    // 处于正常跟随播放状态时：点击中间直接平滑切回封面
+                                    onSwitchToCover()
+                                }
+                            },
+                            onLongClick = {
+                                // 任何状态下长按歌词行：均可精准跳转起播
+                                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                onSeek(line.startTimeMs)
+                                isUserInteracting = false
+                            },
+                        )
                         .padding(horizontal = 16.dp, vertical = 8.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {

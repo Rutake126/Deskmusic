@@ -226,9 +226,9 @@ class OnlineAccountManager @Inject constructor(
                 OnlinePlatform.QQ -> {
                     val ctx = QQMusicAuthContext.buildFromCookies(cookiesJson, guid = "", isExplicitlyLoggedIn = true)
                     when {
-                        !ctx.uin.isNullOrBlank() -> "QQ用户 (${ctx.uin})"
-                        !ctx.musicId.isNullOrBlank() -> "QQ音乐用户 (${ctx.musicId})"
-                        !ctx.euin.isNullOrBlank() -> "QQ音乐用户 (${ctx.euin.take(4)}...)"
+                        !ctx.uin.isNullOrBlank() -> ctx.uin
+                        !ctx.musicId.isNullOrBlank() -> ctx.musicId
+                        !ctx.euin.isNullOrBlank() -> ctx.euin
                         else -> "QQ 音乐"
                     }
                 }

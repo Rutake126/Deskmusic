@@ -140,7 +140,7 @@ class PlayerViewModel @Inject constructor(
         val startIndex = settings.lastSongId
             ?.let { id -> queue.indexOfFirst { it.id == id }.takeIf { it >= 0 } }
             ?: 0
-        coordinator.handleIntent(PlaybackIntent.PlayQueue(queue, startIndex))
+        coordinator.handleIntent(PlaybackIntent.InitQueue(queue, startIndex))
     }
 
     fun togglePlayPause() {

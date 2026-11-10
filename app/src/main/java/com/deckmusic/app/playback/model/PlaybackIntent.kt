@@ -9,6 +9,7 @@ import com.deckmusic.app.ui.player.PlayMode
  */
 sealed interface PlaybackIntent {
     data class PlayQueue(val queue: List<Song>, val startIndex: Int) : PlaybackIntent
+    data class InitQueue(val queue: List<Song>, val startIndex: Int) : PlaybackIntent
     data class PlaySong(val song: Song) : PlaybackIntent
     data object TogglePlayPause : PlaybackIntent
     data object Play : PlaybackIntent

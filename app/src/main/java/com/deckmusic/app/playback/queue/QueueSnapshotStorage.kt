@@ -27,6 +27,66 @@ class QueueSnapshotStorage @Inject constructor(
     companion object {
         private const val TAG = "QueueSnapshotStorage"
         private const val FILE_NAME = "queue_snapshot_v1.json"
+
+        /**
+         * 校验并自愈在线曲目的 sourcePath，杜绝负数哈希 fakeId（如 -1407733559）污染音源直链解析链路。
+         */
+        fun resolveOrHealSourcePath(
+            rawSourcePath: String?,
+            sourceType: String,
+            songId: Long,
+            uriStr: String,
+            parsedUri: Uri,
+            title: String = "",
+        ): String {
+            // 1. 若原始 sourcePath 存在且非脏数据（未被篡改为形如 online://xxx/-123456 的负数哈希）
+            if (!rawSourcePath.isNullOrBlank()) {
+                val isCorruptNegativeId = Regex("""online://[^/]+/-[0-9]+""").containsMatchIn(rawSourcePath)
+                if (!isCorruptNegativeId) {
+                    return rawSourcePath
+                }
+                Log.w(TAG, "[SNAPSHOT_SELF_HEAL] Detected corrupted negative sourcePath '$rawSourcePath' for songId=$songId title=$title, initiating self-healing...")
+            }
+
+            // 2. 尝试从 uriStr 中提取真实资源标识以执行自愈修复
+            val healedFromUri = when {
+                sourceType == "ONLINE_QQ" || uriStr.contains("ryqq/songDetail/") -> {
+                    val qqMid = Regex("""ryqq/songDetail/([a-zA-Z0-9]+)""").find(uriStr)?.groupValues?.get(1)
+                        ?: uriStr.substringAfterLast("/").takeIf { !it.startsWith("-") && it.length >= 8 && !it.contains(":") && !it.contains("?") }
+                    if (!qqMid.isNullOrBlank()) {
+                        // 若原脏路径有参数（如 query params），尝试保留
+                        val queryParams = rawSourcePath?.substringAfter("?", "")?.takeIf { it.isNotBlank() }
+                        if (queryParams != null) "online://qq/$qqMid?$queryParams" else "online://qq/$qqMid"
+                    } else null
+                }
+                sourceType == "ONLINE_BILIBILI" || uriStr.contains("bilibili.com/video/") -> {
+                    val bvid = Regex("""bilibili\.com/video/([a-zA-Z0-9]+)""").find(uriStr)?.groupValues?.get(1)
+                    if (!bvid.isNullOrBlank()) "online://bilibili/$bvid" else null
+                }
+                sourceType == "ONLINE_YTMUSIC" || uriStr.contains("watch?v=") || uriStr.contains("youtu.be/") -> {
+                    val videoId = Regex("""(?:watch\?v=|youtu\.be/)([a-zA-Z0-9_-]+)""").find(uriStr)?.groupValues?.get(1)
+                    if (!videoId.isNullOrBlank()) "online://ytmusic/$videoId" else null
+                }
+                sourceType == "ONLINE_NETEASE" || uriStr.contains("music.163.com") -> {
+                    val neteaseId = Regex("""id=([0-9]+)""").find(uriStr)?.groupValues?.get(1)
+                        ?: uriStr.substringAfterLast("/").substringBefore(".").takeIf { it.all(Char::isDigit) }
+                    if (!neteaseId.isNullOrBlank()) "online://netease/$neteaseId" else null
+                }
+                else -> null
+            }
+
+            if (!healedFromUri.isNullOrBlank()) {
+                Log.i(TAG, "[SNAPSHOT_SELF_HEAL] Successfully healed sourcePath for songId=$songId title=$title: $rawSourcePath -> $healedFromUri")
+                return healedFromUri
+            }
+
+            // 3. 最终兜底
+            return if (sourceType.startsWith("ONLINE_")) {
+                "online://${sourceType.removePrefix("ONLINE_").lowercase()}/$songId"
+            } else {
+                parsedUri.path ?: ""
+            }
+        }
     }
 
     private val snapshotFile: File
@@ -69,6 +129,7 @@ class QueueSnapshotStorage @Inject constructor(
                             put("album", item.album)
                             put("durationMs", item.durationMs)
                             put("albumArtUri", item.albumArtUri ?: JSONObject.NULL)
+                            put("sourcePath", item.sourcePath ?: JSONObject.NULL)
                         }
                         itemsArray.put(itemObj)
                     }
@@ -124,6 +185,9 @@ class QueueSnapshotStorage @Inject constructor(
                 val album = item.optString("album", "")
                 val durationMs = item.optLong("durationMs", 0L)
                 val artUriStr = if (item.isNull("albumArtUri")) null else item.optString("albumArtUri")
+                val rawSourcePath = if (item.has("sourcePath") && !item.isNull("sourcePath")) {
+                    item.optString("sourcePath").trim().takeIf { it.isNotBlank() }
+                } else null
 
                 val parsedUri = Uri.parse(uriStr)
 
@@ -138,6 +202,15 @@ class QueueSnapshotStorage @Inject constructor(
                 }
 
                 if (isValid) {
+                    val resolvedSourcePath = resolveOrHealSourcePath(
+                        rawSourcePath = rawSourcePath,
+                        sourceType = sourceType,
+                        songId = songId,
+                        uriStr = uriStr,
+                        parsedUri = parsedUri,
+                        title = title
+                    )
+
                     val song = Song(
                         id = songId,
                         title = title,
@@ -146,11 +219,7 @@ class QueueSnapshotStorage @Inject constructor(
                         durationMs = durationMs,
                         uri = parsedUri,
                         albumArtUri = artUriStr?.let { Uri.parse(it) },
-                        sourcePath = if (sourceType.startsWith("ONLINE_")) {
-                            "online://${sourceType.removePrefix("ONLINE_").lowercase()}/$songId"
-                        } else {
-                            parsedUri.path ?: ""
-                        },
+                        sourcePath = resolvedSourcePath,
                     )
                     validatedSongs.add(song)
                 }

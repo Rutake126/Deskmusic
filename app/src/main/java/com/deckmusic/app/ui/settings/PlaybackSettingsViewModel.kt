@@ -27,4 +27,8 @@ class PlaybackSettingsViewModel @Inject constructor(
     fun setDuckOnTransientLoss(enabled: Boolean) {
         viewModelScope.launch { repository.setDuckOnTransientLoss(enabled) }
     }
+
+    fun setPlayModeName(name: String) {
+        viewModelScope.launch { repository.setPlayModeName(name) }
+    }
 }

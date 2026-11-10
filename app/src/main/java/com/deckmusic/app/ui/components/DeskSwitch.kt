@@ -1,3 +1,5 @@
+@file:Suppress("DEPRECATION_ERROR")
+
 package com.deckmusic.app.ui.components
 
 import androidx.compose.animation.animateColorAsState
@@ -23,9 +25,56 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
+
+/**
+ * [DeskSwitch] 默认颜色规范。
+ * - 开启状态（checked）：使用底部导航栏同款经典科技蓝（#0455E5），滑块保持纯白。
+ * - 默认未开启状态（unchecked）：使用中性浅灰/深灰（#E2E8F0 / #334155），滑块保持纯白。
+ */
+object DeskSwitchDefaults {
+    /** 与底部导航栏同款经典科技蓝 */
+    val BlueAccent = Color(0xFF0455E5)
+
+    /** 默认（未开启）浅色模式下的浅灰轨道底色 (Slate 200) */
+    val LightGrayTrack = Color(0xFFE2E8F0)
+
+    /** 默认（未开启）深色模式下的深灰轨道底色 (Slate 700) */
+    val DarkGrayTrack = Color(0xFF334155)
+
+    @Composable
+    fun colors(
+        checkedThumbColor: Color = Color.White,
+        checkedTrackColor: Color = BlueAccent,
+        checkedBorderColor: Color = Color.Transparent,
+        uncheckedThumbColor: Color = Color.White,
+        uncheckedTrackColor: Color = if (MaterialTheme.colorScheme.background.luminance() <= 0.5f) DarkGrayTrack else LightGrayTrack,
+        uncheckedBorderColor: Color = Color.Transparent,
+        disabledCheckedThumbColor: Color = checkedThumbColor.copy(alpha = 0.70f),
+        disabledCheckedTrackColor: Color = checkedTrackColor.copy(alpha = 0.38f),
+        disabledCheckedBorderColor: Color = Color.Transparent,
+        disabledUncheckedThumbColor: Color = uncheckedThumbColor.copy(alpha = 0.70f),
+        disabledUncheckedTrackColor: Color = uncheckedTrackColor.copy(alpha = 0.38f),
+        disabledUncheckedBorderColor: Color = Color.Transparent,
+    ): SwitchColors = SwitchDefaults.colors(
+        checkedThumbColor = checkedThumbColor,
+        checkedTrackColor = checkedTrackColor,
+        checkedBorderColor = checkedBorderColor,
+        uncheckedThumbColor = uncheckedThumbColor,
+        uncheckedTrackColor = uncheckedTrackColor,
+        uncheckedBorderColor = uncheckedBorderColor,
+        disabledCheckedThumbColor = disabledCheckedThumbColor,
+        disabledCheckedTrackColor = disabledCheckedTrackColor,
+        disabledCheckedBorderColor = disabledCheckedBorderColor,
+        disabledUncheckedThumbColor = disabledUncheckedThumbColor,
+        disabledUncheckedTrackColor = disabledUncheckedTrackColor,
+        disabledUncheckedBorderColor = disabledUncheckedBorderColor,
+    )
+}
 
 /**
  * 保持滑块尺寸统一的开关组件。
@@ -39,7 +88,7 @@ fun DeskSwitch(
     onCheckedChange: ((Boolean) -> Unit)?,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
-    colors: SwitchColors = SwitchDefaults.colors(),
+    colors: SwitchColors = DeskSwitchDefaults.colors(),
     interactionSource: MutableInteractionSource = remember { MutableInteractionSource() },
 ) {
     val targetTrackColor = if (enabled) {

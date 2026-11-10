@@ -92,7 +92,12 @@ fun SpeakerSheet(
             }
         }
         val filter = IntentFilter("android.media.VOLUME_CHANGED_ACTION")
-        context.registerReceiver(receiver, filter)
+        androidx.core.content.ContextCompat.registerReceiver(
+            context,
+            receiver,
+            filter,
+            androidx.core.content.ContextCompat.RECEIVER_EXPORTED,
+        )
         onDispose {
             runCatching { context.unregisterReceiver(receiver) }
         }

@@ -1,0 +1,43 @@
+uniform shader content;
+
+uniform float2 size;
+uniform float2 offset;
+uniform float4 cornerRadii;
+uniform float refractionHeight;
+uniform float refractionAmount;
+uniform float depthEffect;
+
+float prismalArcLift(float x) {
+    x = clamp(x, -1.0, 1.0);
+    return 1.0 - sqrt(max(0.0, 1.0 - x * x));
+}
+
+half4 main(float2 coord) {
+    if (refractionHeight <= 0.001 || abs(refractionAmount) <= 0.001) {
+        return content.eval(coord);
+    }
+
+    float2 halfSize = size * 0.5;
+    float2 centeredCoord = (coord + offset) - halfSize;
+    float radius = prismalCornerRadiusAt(coord, cornerRadii);
+    
+    float sd = prismalSdRoundRect(centeredCoord, halfSize, radius);
+    if (-sd >= refractionHeight) {
+        return content.eval(coord);
+    }
+    sd = min(sd, 0.0);
+    
+    float normDist = clamp(1.0 - -sd / refractionHeight, 0.0, 1.0);
+    float d = prismalArcLift(normDist) * refractionAmount;
+    float gradRadius = min(radius * 1.5, min(halfSize.x, halfSize.y));
+    
+    float centerLen = length(centeredCoord);
+    float2 centerNorm = centerLen > 0.0001 ? (centeredCoord / centerLen) : float2(0.0);
+    float2 rawGrad = prismalGradSdRoundRect(centeredCoord, halfSize, gradRadius) + depthEffect * centerNorm;
+    float gradLen = length(rawGrad);
+    float2 grad = gradLen > 0.0001 ? (rawGrad / gradLen) : float2(0.0);
+    
+    float2 maxCoord = max(size - float2(1.0), float2(0.0));
+    float2 safeCoord = clamp(coord + d * grad, float2(0.0), maxCoord);
+    return content.eval(safeCoord);
+}

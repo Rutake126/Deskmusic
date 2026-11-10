@@ -7,6 +7,7 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.ui.draw.shadow
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.background
@@ -20,6 +21,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -76,6 +78,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.focus.FocusRequester
@@ -91,6 +100,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import com.deckmusic.app.ui.components.AppActionIconButtonGroup
 import com.deckmusic.app.ui.components.AppIconButtonData
 import com.deckmusic.app.ui.components.AppSingleChoiceTextButtonGroup
+import com.deckmusic.app.ui.components.LiquidGlassSegmentedTabs
+import com.styropyr0.prismal.PrismalBackdrop
+import com.styropyr0.prismal.sources.emptyGlassSource
 import com.deckmusic.app.ui.components.rememberMiniPlayerContainerColor
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -142,6 +154,8 @@ fun LibraryScreen(
         albumArtUri = playerState.currentSong?.albumArtUri,
         fallback = MaterialTheme.colorScheme.primary,
     )
+    val isDark = MaterialTheme.colorScheme.background.luminance() <= 0.5f
+    val pageBackground = if (isDark) MaterialTheme.colorScheme.background else Color.White
     var groupDetail by remember(state.selectedSection) { mutableStateOf<LibraryGroup?>(null) }
     var searchFocused by remember { mutableStateOf(false) }
     var isSearchActive by remember { mutableStateOf(false) }
@@ -250,6 +264,7 @@ fun LibraryScreen(
         Column(
             modifier = modifier
                 .fillMaxSize()
+                .background(pageBackground)
                 .padding(horizontal = 16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
@@ -296,7 +311,7 @@ fun LibraryScreen(
                 localCount = localSearchResults.size,
                 onlineResults = state.onlineSearchResults,
                 onSelectFilter = viewModel::setOnlineSourceFilter,
-                selectedColor = dynamicSelectedColor,
+                selectedColor = Color(0xFF0455E5),
                 modifier = Modifier.fillMaxWidth(),
             )
 
@@ -319,97 +334,95 @@ fun LibraryScreen(
                 }
             }
 
-            if (effectiveSearchQuery.isBlank()) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .weight(1f),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        text = "输入歌曲名、歌手或专辑进行搜索",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
-                    )
-                }
-            } else if (searchDisplaySongs.isNotEmpty()) {
-                SongList(
-                    songs = searchDisplaySongs,
-                    listState = listState,
-                    playingSongId = playerState.currentSong?.id,
-                    favorites = state.favorites,
-                    selectedSongIds = state.selectedSongIds,
-                    isInSearch = true,
-                    onSongClick = { song ->
-                        if (state.selectedSongIds.isNotEmpty()) {
-                            viewModel.toggleSelection(song.id)
-                        } else {
-                            val currentList = searchDisplaySongs
-                            val index = currentList.indexOfFirst { it.id == song.id }
-                            if (song.id < 0) {
-                                viewModel.playOnlineSong(song)
-                            }
-                            if (index >= 0) {
-                                playerViewModel.playFromQueue(currentList, index)
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f),
+            ) {
+                if (effectiveSearchQuery.isBlank()) {
+                    Box(
+                        modifier = Modifier.fillMaxSize(),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = "输入歌曲名、歌手或专辑进行搜索",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+                        )
+                    }
+                } else if (searchDisplaySongs.isNotEmpty()) {
+                    SongList(
+                        songs = searchDisplaySongs,
+                        listState = listState,
+                        playingSongId = playerState.currentSong?.id,
+                        favorites = state.favorites,
+                        selectedSongIds = state.selectedSongIds,
+                        isInSearch = true,
+                        onSongClick = { song ->
+                            if (state.selectedSongIds.isNotEmpty()) {
+                                viewModel.toggleSelection(song.id)
                             } else {
-                                playerViewModel.playFromQueue(listOf(song), 0)
+                                val currentList = searchDisplaySongs
+                                val index = currentList.indexOfFirst { it.id == song.id }
+                                if (song.id < 0) {
+                                    viewModel.playOnlineSong(song)
+                                }
+                                if (index >= 0) {
+                                    playerViewModel.playFromQueue(currentList, index)
+                                } else {
+                                    playerViewModel.playFromQueue(listOf(song), 0)
+                                }
                             }
-                        }
-                    },
-                    onSongLongClick = { song -> viewModel.toggleSelection(song.id) },
-                    onToggleFavorite = viewModel::toggleFavorite,
-                    onPlayNext = playerViewModel::playNext,
-                    onAddToQueue = playerViewModel::addToQueue,
-                    onViewArtist = { song ->
-                        val songs = state.songs.filter { it.artist == song.artist }
-                        groupDetail = LibraryGroup(
-                            key = "artist_${song.artist}",
-                            title = song.artist.ifBlank { "未知艺术家" },
-                            subtitle = formatSongCount(songs.size),
-                            albumArtUri = songs.firstOrNull { it.albumArtUri != null }?.albumArtUri,
-                            songs = songs,
-                        )
-                    },
-                    onViewAlbum = { song ->
-                        val songs = state.songs.filter { it.album == song.album }
-                        groupDetail = LibraryGroup(
-                            key = "album_${song.album}",
-                            title = song.album.ifBlank { "未知专辑" },
-                            subtitle = formatSongCount(songs.size),
-                            albumArtUri = songs.firstOrNull { it.albumArtUri != null }?.albumArtUri,
-                            songs = songs,
-                        )
-                    },
-                    onRenameSong = { songId, title, artist, renameSourceFile, customFileName ->
-                        viewModel.renameSong(songId, title, artist, renameSourceFile, customFileName)
-                        playerViewModel.updateSongMetadata(songId, title, artist)
-                    },
-                    onDeleteSong = { songId, deleteSourceFile ->
-                        viewModel.removeSong(songId, deleteSourceFile)
-                        playerViewModel.removeFromQueue(songId)
-                    },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .weight(1f),
-                )
-            } else if (state.isSearchingOnline) {
-                LoadingLibraryState(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .weight(1f),
-                )
-            } else {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .weight(1f),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        text = if (state.onlineSourceFilter == OnlineSourceFilter.LOCAL) "未找到匹配的本地歌曲" else "未找到匹配的歌曲",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        },
+                        onSongLongClick = { song -> viewModel.toggleSelection(song.id) },
+                        onToggleFavorite = viewModel::toggleFavorite,
+                        onPlayNext = playerViewModel::playNext,
+                        onAddToQueue = playerViewModel::addToQueue,
+                        onViewArtist = { song ->
+                            val songs = state.songs.filter { it.artist == song.artist }
+                            groupDetail = LibraryGroup(
+                                key = "artist_${song.artist}",
+                                title = song.artist.ifBlank { "未知艺术家" },
+                                subtitle = formatSongCount(songs.size),
+                                albumArtUri = songs.firstOrNull { it.albumArtUri != null }?.albumArtUri,
+                                songs = songs,
+                            )
+                        },
+                        onViewAlbum = { song ->
+                            val songs = state.songs.filter { it.album == song.album }
+                            groupDetail = LibraryGroup(
+                                key = "album_${song.album}",
+                                title = song.album.ifBlank { "未知专辑" },
+                                subtitle = formatSongCount(songs.size),
+                                albumArtUri = songs.firstOrNull { it.albumArtUri != null }?.albumArtUri,
+                                songs = songs,
+                            )
+                        },
+                        onRenameSong = { songId, title, artist, renameSourceFile, customFileName ->
+                            viewModel.renameSong(songId, title, artist, renameSourceFile, customFileName)
+                            playerViewModel.updateSongMetadata(songId, title, artist)
+                        },
+                        onDeleteSong = { songId, deleteSourceFile ->
+                            viewModel.removeSong(songId, deleteSourceFile)
+                            playerViewModel.removeFromQueue(songId)
+                        },
+                        modifier = Modifier.fillMaxSize(),
                     )
+                } else if (state.isSearchingOnline) {
+                    LoadingLibraryState(
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                } else {
+                    Box(
+                        modifier = Modifier.fillMaxSize(),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = if (state.onlineSourceFilter == OnlineSourceFilter.LOCAL) "未找到匹配的本地歌曲" else "未找到匹配的歌曲",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
                 }
             }
         }
@@ -417,6 +430,7 @@ fun LibraryScreen(
         Column(
             modifier = modifier
                 .fillMaxSize()
+                .background(pageBackground)
                 .padding(horizontal = 16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
@@ -440,7 +454,7 @@ fun LibraryScreen(
             LibrarySectionTabs(
                 selected = state.selectedSection,
                 onSelect = viewModel::onSectionSelect,
-                selectedColor = dynamicSelectedColor,
+                selectedColor = Color(0xFF0455E5),
             )
 
             LibraryActionBar(
@@ -477,25 +491,37 @@ fun LibraryScreen(
             }
 
             if (!permissionState.isGranted) {
-                PermissionEmptyState(
-                    permissionState = permissionState,
+                Box(
                     modifier = Modifier
                         .fillMaxWidth()
                         .weight(1f),
-                )
+                ) {
+                    PermissionEmptyState(
+                        permissionState = permissionState,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
             } else if (visibleSongs.isEmpty() && !state.hasScanned) {
-                LoadingLibraryState(
+                Box(
                     modifier = Modifier
                         .fillMaxWidth()
                         .weight(1f),
-                )
+                ) {
+                    LoadingLibraryState(
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
             } else if (visibleSongs.isEmpty()) {
-                EmptyLibraryState(
-                    section = state.selectedSection,
+                Box(
                     modifier = Modifier
                         .fillMaxWidth()
                         .weight(1f),
-                )
+                ) {
+                    EmptyLibraryState(
+                        section = state.selectedSection,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
             } else if (state.selectedSection == LibrarySection.SONGS ||
                 state.selectedSection == LibrarySection.FAVORITES ||
                 state.selectedSection == LibrarySection.RECENT ||
@@ -508,65 +534,69 @@ fun LibraryScreen(
                         onBack = { groupDetail = null },
                     )
                 }
-                SongList(
-                    songs = displaySongs,
-                    listState = listState,
-                    playingSongId = playerState.currentSong?.id,
-                    favorites = state.favorites,
-                    selectedSongIds = state.selectedSongIds,
-                    isInSearch = false,
-                    onSongClick = { song ->
-                        if (state.selectedSongIds.isNotEmpty()) {
-                            viewModel.toggleSelection(song.id)
-                        } else {
-                            val currentList = displaySongs
-                            val index = currentList.indexOfFirst { it.id == song.id }
-                            if (song.id < 0) {
-                                viewModel.playOnlineSong(song)
-                            }
-                            if (index >= 0) {
-                                playerViewModel.playFromQueue(currentList, index)
-                            } else {
-                                playerViewModel.playFromQueue(listOf(song), 0)
-                            }
-                        }
-                    },
-                    onSongLongClick = { song -> viewModel.toggleSelection(song.id) },
-                    onToggleFavorite = viewModel::toggleFavorite,
-                    onPlayNext = playerViewModel::playNext,
-                    onAddToQueue = playerViewModel::addToQueue,
-                    onViewArtist = { song ->
-                        val songs = state.songs.filter { it.artist == song.artist }
-                        groupDetail = LibraryGroup(
-                            key = "artist_${song.artist}",
-                            title = song.artist.ifBlank { "未知艺术家" },
-                            subtitle = formatSongCount(songs.size),
-                            albumArtUri = songs.firstOrNull { it.albumArtUri != null }?.albumArtUri,
-                            songs = songs,
-                        )
-                    },
-                    onViewAlbum = { song ->
-                        val songs = state.songs.filter { it.album == song.album }
-                        groupDetail = LibraryGroup(
-                            key = "album_${song.album}",
-                            title = song.album.ifBlank { "未知专辑" },
-                            subtitle = formatSongCount(songs.size),
-                            albumArtUri = songs.firstOrNull { it.albumArtUri != null }?.albumArtUri,
-                            songs = songs,
-                        )
-                    },
-                    onRenameSong = { songId, title, artist, renameSourceFile, customFileName ->
-                        viewModel.renameSong(songId, title, artist, renameSourceFile, customFileName)
-                        playerViewModel.updateSongMetadata(songId, title, artist)
-                    },
-                    onDeleteSong = { songId, deleteSourceFile ->
-                        viewModel.removeSong(songId, deleteSourceFile)
-                        playerViewModel.removeFromQueue(songId)
-                    },
+                Box(
                     modifier = Modifier
                         .fillMaxWidth()
                         .weight(1f),
-                )
+                ) {
+                    SongList(
+                        songs = displaySongs,
+                        listState = listState,
+                        playingSongId = playerState.currentSong?.id,
+                        favorites = state.favorites,
+                        selectedSongIds = state.selectedSongIds,
+                        isInSearch = false,
+                        onSongClick = { song ->
+                            if (state.selectedSongIds.isNotEmpty()) {
+                                viewModel.toggleSelection(song.id)
+                            } else {
+                                val currentList = displaySongs
+                                val index = currentList.indexOfFirst { it.id == song.id }
+                                if (song.id < 0) {
+                                    viewModel.playOnlineSong(song)
+                                }
+                                if (index >= 0) {
+                                    playerViewModel.playFromQueue(currentList, index)
+                                } else {
+                                    playerViewModel.playFromQueue(listOf(song), 0)
+                                }
+                            }
+                        },
+                        onSongLongClick = { song -> viewModel.toggleSelection(song.id) },
+                        onToggleFavorite = viewModel::toggleFavorite,
+                        onPlayNext = playerViewModel::playNext,
+                        onAddToQueue = playerViewModel::addToQueue,
+                        onViewArtist = { song ->
+                            val songs = state.songs.filter { it.artist == song.artist }
+                            groupDetail = LibraryGroup(
+                                key = "artist_${song.artist}",
+                                title = song.artist.ifBlank { "未知艺术家" },
+                                subtitle = formatSongCount(songs.size),
+                                albumArtUri = songs.firstOrNull { it.albumArtUri != null }?.albumArtUri,
+                                songs = songs,
+                            )
+                        },
+                        onViewAlbum = { song ->
+                            val songs = state.songs.filter { it.album == song.album }
+                            groupDetail = LibraryGroup(
+                                key = "album_${song.album}",
+                                title = song.album.ifBlank { "未知专辑" },
+                                subtitle = formatSongCount(songs.size),
+                                albumArtUri = songs.firstOrNull { it.albumArtUri != null }?.albumArtUri,
+                                songs = songs,
+                            )
+                        },
+                        onRenameSong = { songId, title, artist, renameSourceFile, customFileName ->
+                            viewModel.renameSong(songId, title, artist, renameSourceFile, customFileName)
+                            playerViewModel.updateSongMetadata(songId, title, artist)
+                        },
+                        onDeleteSong = { songId, deleteSourceFile ->
+                            viewModel.removeSong(songId, deleteSourceFile)
+                            playerViewModel.removeFromQueue(songId)
+                        },
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
             } else {
                 LibraryGroupList(
                     section = state.selectedSection,
@@ -595,12 +625,17 @@ private fun SearchBar(
     onSearchBarClick: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
+    val isDark = MaterialTheme.colorScheme.background.luminance() <= 0.5f
     Box(
         modifier = modifier
             .fillMaxWidth()
             .height(50.dp)
             .clip(RoundedCornerShape(25.dp))
-            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
+            .background(if (isDark) MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f) else Color(0xFFF3F4F6))
+            .then(
+                if (isDark) Modifier
+                else Modifier.border(1.dp, Color(0xFFE5E7EB), RoundedCornerShape(25.dp))
+            )
             .clickable(enabled = !isSearchActive) { onSearchBarClick() }
             .padding(horizontal = 12.dp),
         contentAlignment = Alignment.CenterStart,
@@ -617,7 +652,7 @@ private fun SearchBar(
                     Icon(
                         imageVector = Icons.Filled.ArrowBack,
                         contentDescription = "返回",
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        tint = MaterialTheme.colorScheme.onSurface,
                         modifier = Modifier.size(20.dp),
                     )
                 }
@@ -627,7 +662,7 @@ private fun SearchBar(
                 Icon(
                     imageVector = Icons.Filled.Search,
                     contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+                    tint = MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier.size(20.dp),
                 )
                 Spacer(modifier = Modifier.width(12.dp))
@@ -672,7 +707,7 @@ private fun SearchBar(
                     Icon(
                         imageVector = Icons.Filled.Close,
                         contentDescription = "清空",
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        tint = MaterialTheme.colorScheme.onSurface,
                         modifier = Modifier.size(18.dp),
                     )
                 }
@@ -683,34 +718,39 @@ private fun SearchBar(
 
 // endregion
 
-// region 分类标签
+// region 分类标签 (浅灰色胶囊栏，白色按钮)
 
 @Composable
 private fun LibrarySectionTabs(
     selected: LibrarySection,
     onSelect: (LibrarySection) -> Unit,
     modifier: Modifier = Modifier,
-    selectedColor: Color = MaterialTheme.colorScheme.primary,
+    selectedColor: Color = Color(0xFF0455E5),
 ) {
-    val sections = listOf(
-        LibrarySection.RECENT to stringResource(R.string.library_section_recent),
-        LibrarySection.SONGS to stringResource(R.string.library_section_songs),
-        LibrarySection.ALBUMS to stringResource(R.string.library_section_albums),
-        LibrarySection.FOLDERS to stringResource(R.string.library_section_folders),
-        LibrarySection.ARTISTS to stringResource(R.string.library_section_artists),
-    )
-    val sectionKeys = remember { sections.map { it.first } }
-    val labelMap = sections.toMap()
-
-    AppSingleChoiceTextButtonGroup(
-        items = sectionKeys,
+    val sections = remember {
+        listOf(
+            LibrarySection.RECENT,
+            LibrarySection.SONGS,
+            LibrarySection.ALBUMS,
+            LibrarySection.FOLDERS,
+        )
+    }
+    LiquidGlassSegmentedTabs(
+        items = sections,
         selectedItem = selected,
         onItemSelected = onSelect,
-        itemLabel = { labelMap[it].orEmpty() },
-        selectedColor = selectedColor,
-        fillMaxWidthEvenly = false,
-        scrollable = true,
-        modifier = modifier.fillMaxWidth(),
+        itemLabel = { section ->
+            when (section) {
+                LibrarySection.RECENT -> stringResource(R.string.library_section_recent)
+                LibrarySection.SONGS -> stringResource(R.string.library_section_songs)
+                LibrarySection.ALBUMS -> stringResource(R.string.library_section_albums)
+                LibrarySection.FOLDERS -> stringResource(R.string.library_section_folders)
+                else -> ""
+            }
+        },
+        accentColor = selectedColor,
+        height = 44.dp,
+        modifier = modifier,
     )
 }
 
@@ -734,7 +774,7 @@ private fun LibraryGroupList(
     onGroupClick: (LibraryGroup) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val bottomPlayerClearance = dimensionResource(R.dimen.bottom_player_height) + 32.dp
+    val bottomPlayerClearance = dimensionResource(R.dimen.bottom_player_height) + 100.dp
     val groups = remember(section, songs) { songs.toLibraryGroups(section) }
 
     LazyColumn(
@@ -775,11 +815,18 @@ private fun LibraryActionBar(
         )
     }
 
-    Surface(
-        modifier = Modifier.fillMaxWidth(),
-        color = MaterialTheme.colorScheme.surface,
-        tonalElevation = 1.dp,
-        shape = RoundedCornerShape(16.dp),
+    val isDark = MaterialTheme.colorScheme.background.luminance() <= 0.5f
+    val barShape = RoundedCornerShape(16.dp)
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .shadow(if (isDark) 0.dp else 1.dp, barShape)
+            .clip(barShape)
+            .background(if (isDark) MaterialTheme.colorScheme.surface else Color.White)
+            .then(
+                if (isDark) Modifier
+                else Modifier.border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f), barShape)
+            ),
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
@@ -921,13 +968,15 @@ private fun LibraryGroupRow(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Surface(
+    val isDark = MaterialTheme.colorScheme.background.luminance() <= 0.5f
+    val shape = RoundedCornerShape(16.dp)
+    Box(
         modifier = modifier
             .fillMaxWidth()
+            .clip(shape)
+            .background(if (isDark) MaterialTheme.colorScheme.surfaceContainer else Color(0xFFF9FAFB))
+            .border(1.dp, if (isDark) Color(0xFF334155) else Color(0xFFF0F2F5), shape)
             .clickable(onClick = onClick),
-        shape = RoundedCornerShape(18.dp),
-        color = MaterialTheme.colorScheme.surface,
-        tonalElevation = 1.dp,
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
@@ -970,11 +1019,13 @@ private fun GroupThumbnail(
         LibrarySection.SONGS -> Icons.Filled.MusicNote
     }
 
+    val isDark = MaterialTheme.colorScheme.background.luminance() <= 0.5f
+    val thumbBg = if (isDark) MaterialTheme.colorScheme.surfaceVariant else Color(0xFFF0F2F5)
     Box(
         modifier = modifier
             .size(54.dp)
             .clip(RoundedCornerShape(16.dp))
-            .background(MaterialTheme.colorScheme.surfaceVariant),
+            .background(thumbBg),
         contentAlignment = Alignment.Center,
     ) {
         if (section == LibrarySection.ALBUMS && albumArtUri != null) {
@@ -997,7 +1048,7 @@ private fun GroupIcon(icon: androidx.compose.ui.graphics.vector.ImageVector) {
     Icon(
         imageVector = icon,
         contentDescription = null,
-        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+        tint = MaterialTheme.colorScheme.onSurface,
         modifier = Modifier.size(28.dp),
     )
 }
@@ -1030,16 +1081,25 @@ private fun AssistPill(
     label: String,
     onClick: () -> Unit,
 ) {
-    Surface(
-        shape = RoundedCornerShape(50),
-        color = MaterialTheme.colorScheme.surfaceVariant,
-        contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier.clickable(onClick = onClick),
+    val isDark = MaterialTheme.colorScheme.background.luminance() <= 0.5f
+    val shape = RoundedCornerShape(50)
+    Box(
+        modifier = Modifier
+            .shadow(if (isDark) 0.dp else 1.dp, shape)
+            .clip(shape)
+            .background(if (isDark) MaterialTheme.colorScheme.surfaceVariant else Color.White)
+            .then(
+                if (isDark) Modifier
+                else Modifier.border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f), shape)
+            )
+            .clickable(onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 7.dp),
     ) {
         Text(
             text = label,
             style = MaterialTheme.typography.labelMedium,
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+            color = MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.padding(horizontal = 2.dp),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
@@ -1069,7 +1129,7 @@ private fun SongList(
     modifier: Modifier = Modifier,
     isInSearch: Boolean = false,
 ) {
-    val bottomPlayerClearance = dimensionResource(R.dimen.bottom_player_height) + 32.dp
+    val bottomPlayerClearance = dimensionResource(R.dimen.bottom_player_height) + 100.dp
 
     LazyColumn(
         state = listState,
@@ -1102,7 +1162,14 @@ private fun SongList(
                 },
                 onDelete = { deleteSourceFile -> onDeleteSong(song.id, deleteSourceFile) },
             )
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+            HorizontalDivider(
+                color = if (MaterialTheme.colorScheme.background.luminance() <= 0.5f) {
+                    MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f)
+                } else {
+                    Color(0xFFF3F4F6)
+                },
+                modifier = Modifier.padding(start = 68.dp),
+            )
         }
     }
 }
@@ -1165,6 +1232,8 @@ private fun SongListItem(
     val rowInteractionSource = remember { MutableInteractionSource() }
     val rowHeight = dimensionResource(R.dimen.track_item_height)
     val rowShape = RoundedCornerShape(14.dp)
+    val isDark = MaterialTheme.colorScheme.background.luminance() <= 0.5f
+    val dialogBg = if (isDark) MaterialTheme.colorScheme.surfaceContainerHigh else Color.White
     val rowBackground = if (isSelected) {
         MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
     } else if (isCurrent) {
@@ -1252,7 +1321,7 @@ private fun SongListItem(
                 Icon(
                     imageVector = Icons.Filled.MoreVert,
                     contentDescription = stringResource(R.string.song_more_actions),
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    tint = MaterialTheme.colorScheme.onSurface,
                 )
             }
             DropdownMenu(
@@ -1322,6 +1391,7 @@ private fun SongListItem(
 
     if (showRenameDialog) {
         AlertDialog(
+            containerColor = dialogBg,
             onDismissRequest = { showRenameDialog = false },
             title = { Text(text = stringResource(R.string.action_rename_song)) },
             text = {
@@ -1411,6 +1481,7 @@ private fun SongListItem(
 
     if (showDeleteDialog) {
         AlertDialog(
+            containerColor = dialogBg,
             onDismissRequest = { showDeleteDialog = false },
             title = { Text(text = stringResource(R.string.cd_delete)) },
             text = {
@@ -1466,6 +1537,7 @@ private fun SongListItem(
 
     if (showPermissionGuideDialog) {
         AlertDialog(
+            containerColor = dialogBg,
             onDismissRequest = { showPermissionGuideDialog = false },
             title = { Text(text = "需要文件管理权限") },
             text = {
@@ -1615,12 +1687,7 @@ private fun PermissionEmptyState(
     modifier: Modifier = Modifier,
 ) {
     Box(
-        modifier = modifier
-            .border(
-                width = 1.dp,
-                color = MaterialTheme.colorScheme.outlineVariant,
-                shape = RoundedCornerShape(16.dp),
-            ),
+        modifier = modifier,
         contentAlignment = Alignment.Center,
     ) {
         Column(
@@ -1689,7 +1756,7 @@ private fun SourceFilterButtonGroup(
     onlineResults: List<Song>,
     onSelectFilter: (OnlineSourceFilter) -> Unit,
     modifier: Modifier = Modifier,
-    selectedColor: Color = MaterialTheme.colorScheme.primary,
+    selectedColor: Color = Color(0xFF0455E5),
 ) {
     val filters = remember { OnlineSourceFilter.values().toList() }
     AppSingleChoiceTextButtonGroup(
@@ -1720,8 +1787,6 @@ private fun getPlatformBadge(sourcePath: String, isInSearch: Boolean = false): P
         sourcePath.contains("/qq/") || sourcePath.contains("/tx/") -> "QQ音乐" to Color(0xFF1DB954)
         sourcePath.contains("/bilibili/") || sourcePath.contains("/bili/") -> "哔哩" to Color(0xFFFB7299)
         sourcePath.contains("/ytmusic/") || sourcePath.contains("/youtube/") -> "YouTube" to Color(0xFFE53935)
-        sourcePath.contains("/kg/") || sourcePath.contains("/kugou/") -> "酷狗" to Color(0xFF2688EB)
-        sourcePath.contains("/kw/") || sourcePath.contains("/kuwo/") -> "酷我" to Color(0xFFE58800)
         else -> "在线" to Color(0xFF7E57C2)
     }
 }

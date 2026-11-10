@@ -2,6 +2,31 @@
 
 本文档记录 Deckmusic 项目的更新历史、架构演进与优化内容。
 
+### 2026-11-10 16:30
+- **v0.1.1 版本重大重构与体验升级**: 引入 Prismal 液态玻璃物理折射导航栏、设置中心模块化与设计规范全量重构、账户与音源精简优化、构建工具链升级
+  - **Prismal 高保真液态玻璃物理导航栏 (`LiquidGlassBottomBar`)**：
+    - 废弃原有普通平面导航栏，引入 Prismal 凸透镜折射、色散彩虹边（chromatic aberration）与高光反射渲染引擎；
+    - 集成 `DampedDragAnimation` 闭合弹簧五态物理拖拽控制器，支持流畅阻尼惯性与水滴吸附反馈；
+    - 选中 Tab 图标独占高亮为专属经典科技蓝（`#0455E5`），未选中图标保持沉稳素雅；
+    - 联动 MiniPlayer 浮层与背景折射（`PrismalBackdrop`），并编写完整开发架构指南 [`docs/LIQUID_GLASS_DEVELOPER_GUIDE.md`](file:///e:/2025/Deskmusic-main/docs/LIQUID_GLASS_DEVELOPER_GUIDE.md) 与 [`修复方案.md`](file:///e:/2025/Deskmusic-main/修复方案.md)；
+  - **设置中心设计系统全量重构与组件化 (`SettingsScreen` / `components`)**：
+    - 建立规范的二级子页面结构（账户与音源、播放控制、音乐库管理、主题设置、通知与锁屏、实验性功能、关于软件等）；
+    - 抽离独立设置组件库 `SettingsTokens`、`SettingsContainer`、`SettingsSection`、`SettingsNavigationItem`、`SettingsSwitchItem`、`SettingsValueItem` 等，实现卡片化与无缝层级过渡；
+    - **开关组件全新规范 (`DeskSwitch`)**：杜绝 M3 原生开关在开启时滑块由 16dp 突变为 24dp 的跳变问题，滑块恒定 16dp 纯白圆球；开启状态背景色统一对齐底部导航栏科技蓝（`#0455E5`），默认未开启状态背景采用细腻优雅的中性灰色（浅色模式 Slate-200 `#E2E8F0`，深色模式 Slate-700 `#334155`）；
+    - **账户与音源优化**：彻底移除冗余的 QQ 音乐「功能范围」弹窗与操作按钮；已登录状态下在「QQ 音乐」标题下一行直接展示用户 QQ 号（科技蓝高亮），未登录状态清晰显示「未登录」；
+    - **关于软件升级 (`AboutPages`)**：新增架构与开源项目致谢卡片、开源协议与交互式实时构建与调试日志查看器；
+  - **底层架构与构建依赖全线升级**：
+    - `versionName` 升级至 `0.1.1`，适配 Android 16（`compileSdk = 36`）；
+    - Gradle 插件升级至 AGP 8.13.2，Kotlin 升级至 2.2.21 并迁移到官方 Kotlin Compose 编译器插件（`org.jetbrains.kotlin.plugin.compose`）；
+    - Jetpack Compose BOM 升级至 2025.10.01，Hilt 依赖注入升级至 2.57.2，Room 数据库升级至 2.8.4；
+    - 移除未完工且存在稳定性隐患的 JS 动态自定义源旧模块，全面保障内置音源稳定性；
+    - 队列快照存储（`QueueSnapshotStorage`）支持完整持久化曲目源路径（`sourcePath`）。
+  - **Release 标准精简版打包与发布**：
+    - 执行 R8 深度代码死分支剥离与无用资源压缩裁剪；
+    - 生成全新标准安装包：[`Deckmusic-v0.1.1.apk`](file:///e:/2025/Deskmusic-main/Deckmusic-v0.1.1.apk) 与 [`DeskMusic-release.apk`](file:///e:/2025/Deskmusic-main/DeskMusic-release.apk)（约 4.27 MB，开箱即装）。
+
+---
+
 ### 2026-09-14 16:15
 - **彻底解决播放器手势返回/系统返回键逐层退出（A→B→C 到 C→B→A）缺陷，根除跨级直退、吞层与 Window 抢占冲突，新增全层级导航测试并完成 Release 标准版打包交付**
   - **根本原因排查与定性**：

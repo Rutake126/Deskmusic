@@ -12,12 +12,14 @@ enum class AppThemeMode {
     LIGHT,
 }
 
-enum class AccentColorPreset(val color: Color) {
-    GREEN(Color(0xFF4E6354)),
-    BLUE(Color(0xFF50647A)),
-    ORANGE(Color(0xFF8A5F3D)),
-    SILVER(Color(0xFF737873)),
-    PURPLE(Color(0xFF685B78)),
+enum class AccentColorPreset(val color: Color, val label: String = "") {
+    ROYAL_BLUE(Color(0xFF000000), "经典黑"),
+    BLUE(Color(0xFF000000), "经典黑"),
+    CYAN(Color(0xFF0284C7), "天青蓝"),
+    PURPLE(Color(0xFF7C3AED), "极光紫"),
+    GREEN(Color(0xFF059669), "薄荷绿"),
+    ORANGE(Color(0xFFEA580C), "活力橙"),
+    SILVER(Color(0xFF64748B), "高级灰"),
 }
 
 enum class NotificationBarStyle {
@@ -34,9 +36,9 @@ enum class MonetColorSource {
 
 data class AppThemeSettings(
     val themeMode: AppThemeMode = AppThemeMode.SYSTEM,
-    val accentColor: AccentColorPreset = AccentColorPreset.GREEN,
+    val accentColor: AccentColorPreset = AccentColorPreset.ROYAL_BLUE,
     val monetColorSource: MonetColorSource = MonetColorSource.OFF,
-    val customSeedColorArgb: Int = 0xFF4E6354.toInt(),
+    val customSeedColorArgb: Int = 0xFF000000.toInt(),
     val imageSeedColorArgb: Int? = null,
     val lockScreenEnabled: Boolean = true,
     val notificationStyle: NotificationBarStyle = NotificationBarStyle.FULL,
@@ -118,9 +120,9 @@ class ThemeSettingsStore(context: Context) {
 
     private fun readSettings(): AppThemeSettings = AppThemeSettings(
         themeMode = preferences.enumValue(KEY_THEME_MODE, AppThemeMode.SYSTEM),
-        accentColor = preferences.enumValue(KEY_ACCENT_COLOR, AccentColorPreset.GREEN),
+        accentColor = preferences.enumValue(KEY_ACCENT_COLOR, AccentColorPreset.ROYAL_BLUE),
         monetColorSource = readMonetSource(),
-        customSeedColorArgb = preferences.getInt(KEY_CUSTOM_SEED_COLOR, 0xFF4E6354.toInt()),
+        customSeedColorArgb = preferences.getInt(KEY_CUSTOM_SEED_COLOR, 0xFF2563EB.toInt()),
         imageSeedColorArgb = preferences.getInt(KEY_IMAGE_SEED_COLOR, NO_COLOR)
             .takeUnless { it == NO_COLOR },
         lockScreenEnabled = preferences.getBoolean(KEY_LOCK_SCREEN, true),

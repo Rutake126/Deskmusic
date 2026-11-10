@@ -15,6 +15,8 @@ import com.deckmusic.app.ui.theme.AppThemeMode
 import com.deckmusic.app.ui.theme.AppThemeSettings
 import com.deckmusic.app.ui.theme.MonetColorSource
 import com.deckmusic.app.ui.theme.NotificationBarStyle
+import com.styropyr0.prismal.PrismalBackdrop
+import com.styropyr0.prismal.sources.emptyGlassSource
 
 /**
  * Top-level navigation host for Deckmusic.

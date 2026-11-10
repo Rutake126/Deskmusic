@@ -13,7 +13,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.background
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -28,6 +30,9 @@ import com.deckmusic.app.ui.components.MiniPlayer
 import com.deckmusic.app.ui.components.SafeAreaScaffold
 import com.deckmusic.app.ui.library.LibraryViewModel
 import com.deckmusic.app.ui.navigation.BottomNavigationBar
+import com.deckmusic.app.ui.navigation.LiquidGlassBottomBar
+import com.styropyr0.prismal.sources.rememberPrismalGlassLayer
+import com.styropyr0.prismal.sources.prismalGlassLayer
 import com.deckmusic.app.ui.navigation.DeckmusicNavHost
 import com.deckmusic.app.ui.navigation.NavRoutes
 import com.deckmusic.app.ui.player.PlayerScreen
@@ -111,6 +116,8 @@ fun DeckmusicRoot(
     val showBottomBar = !(currentRoute == NavRoutes.SETTINGS && isSettingsSubPage)
     val showMiniPlayer = showBottomBar && (!isSettingsSubPage)
 
+    val glassBackdrop = rememberPrismalGlassLayer()
+
     val rootBackground = MaterialTheme.colorScheme.background
 
     Box(
@@ -122,13 +129,16 @@ fun DeckmusicRoot(
                 // 底层：Scaffold + 底部导航 + NavHost + 悬浮 MiniPlayer。
                 Scaffold(
                     modifier = Modifier.fillMaxSize(),
-                    containerColor = MaterialTheme.colorScheme.background,
+                    containerColor = androidx.compose.ui.graphics.Color.Transparent,
+                    contentWindowInsets = androidx.compose.foundation.layout.WindowInsets(0, 0, 0, 0),
                     contentColor = MaterialTheme.colorScheme.onBackground,
                     bottomBar = {
                         if (showBottomBar) {
-                            BottomNavigationBar(
+                            LiquidGlassBottomBar(
                                 currentRoute = currentRoute,
                                 isFullPlayerExpanded = playerState.isFullPlayerExpanded,
+                                backdrop = glassBackdrop,
+                                accentColor = Color(0xFF0455E5),
                                 onLibraryClick = {
                                     navController.navigateTopLevel(NavRoutes.LIBRARY)
                                 },
@@ -146,7 +156,7 @@ fun DeckmusicRoot(
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
-                            .padding(innerPadding),
+                            .background(rootBackground),
                     ) {
                         DeckmusicNavHost(
                             navController = navController,
@@ -161,18 +171,26 @@ fun DeckmusicRoot(
                             onLockScreenEnabledChange = onLockScreenEnabledChange,
                             onNotificationStyleChange = onNotificationStyleChange,
                             onSettingsSubPageChange = { isSettingsSubPage = it },
-                            modifier = Modifier.fillMaxSize(),
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .prismalGlassLayer(glassBackdrop)
+                                .padding(
+                                    top = innerPadding.calculateTopPadding(),
+                                    bottom = 0.dp
+                                ),
                         )
                         if (showMiniPlayer) {
-                            // MiniPlayer 自带 AnimatedVisibility 处理 isFullPlayerExpanded 互斥可见性。
                             MiniPlayer(
                                 state = playerState,
+                                backdrop = glassBackdrop,
                                 onExpand = playerViewModel::expandFullPlayer,
                                 onOpenQueue = playerViewModel::expandQueue,
                                 onSeek = playerViewModel::seekTo,
                                 onPlayPauseToggle = playerViewModel::togglePlayPause,
                                 onNext = playerViewModel::next,
-                                modifier = Modifier.align(Alignment.BottomCenter),
+                                modifier = Modifier
+                                    .align(Alignment.BottomCenter)
+                                    .padding(bottom = if (showBottomBar) innerPadding.calculateBottomPadding() else 0.dp),
                             )
                         }
                     }

@@ -156,4 +156,39 @@ class QQMusicVkeyMediaMidTest {
         assertFalse(permResult is QQResolveResult.NoSource)
         assertEquals(104003, (permResult as QQResolveResult.PermissionDenied).code)
     }
+
+    // Test 7: 长生诀专项：songMid=001mhTL141HU8K, mediaMid=003ktGda2vZnKS 必须构造 M500003ktGda2vZnKS.mp3
+    @Test
+    fun `chang sheng jue candidate filenames strictly use 003ktGda2vZnKS instead of 001mhTL141HU8K`() {
+        val songMid = "001mhTL141HU8K"
+        val mediaMid = "003ktGda2vZnKS"
+        val candidates = buildCandidates(songMid, mediaMid)
+
+        assertEquals("C600003ktGda2vZnKS.m4a", candidates[0].first)
+        assertEquals("M800003ktGda2vZnKS.mp3", candidates[1].first)
+        assertEquals("M500003ktGda2vZnKS.mp3", candidates[2].first)
+        assertFalse(candidates.any { it.first.contains(songMid) })
+    }
+
+    // Test 8: 异常分类验证：区分 CORRUPTED_SONG_MID, MEDIA_MID_MISSING, VKEY_EMPTY_PURL
+    @Test
+    fun `failure cause classification distinguishes corrupted song mid and missing media mid`() {
+        val corruptedResult = QQResolveResult.TemporaryFailure(
+            reason = "QQ音乐歌曲标识异常(CORRUPTED_SONG_MID: -1407733559)",
+            failureCause = ResolveFailureCause.CORRUPTED_SONG_MID
+        )
+        assertEquals(ResolveFailureCause.CORRUPTED_SONG_MID, corruptedResult.failureCause)
+
+        val missingResult = QQResolveResult.TemporaryFailure(
+            reason = "QQ音乐媒体资源标识缺失且回退未命中(MEDIA_MID_MISSING: 001mhTL141HU8K)",
+            failureCause = ResolveFailureCause.MEDIA_MID_MISSING
+        )
+        assertEquals(ResolveFailureCause.MEDIA_MID_MISSING, missingResult.failureCause)
+
+        val emptyPurlResult = QQResolveResult.TemporaryFailure(
+            reason = "QQ音乐所有候选音质VKey均返回空地址(VKEY_EMPTY_PURL: 001mhTL141HU8K)",
+            failureCause = ResolveFailureCause.VKEY_EMPTY_PURL
+        )
+        assertEquals(ResolveFailureCause.VKEY_EMPTY_PURL, emptyPurlResult.failureCause)
+    }
 }

@@ -11,8 +11,6 @@ enum class OnlinePlatform(val id: String, val displayName: String) {
     QQ("qq", "QQ音乐"),
     BILIBILI("bilibili", "哔哩哔哩"),
     YOUTUBE("ytmusic", "YouTube"),
-    KUGOU("kg", "酷狗"),
-    KUWO("kw", "酷我"),
 }
 
 /**

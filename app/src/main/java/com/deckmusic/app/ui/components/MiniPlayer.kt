@@ -11,9 +11,11 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -34,7 +36,6 @@ import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -45,42 +46,47 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.dimensionResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.palette.graphics.Palette
 import coil.compose.SubcomposeAsyncImage
 import com.deckmusic.app.R
 import com.deckmusic.app.ui.player.PlayerUiState
 import com.deckmusic.app.ui.theme.MotionSpec
+import com.styropyr0.prismal.PrismalBackdrop
+import com.styropyr0.prismal.depth.PrismalDepthShadow
+import com.styropyr0.prismal.drawPrismalGlass
+import com.styropyr0.prismal.effects.applyPrismalGlassEffects
+import com.styropyr0.prismal.shapes.PrismalCapsule
+import com.styropyr0.prismal.sources.emptyGlassSource
+import com.styropyr0.prismal.specular.PrismalSpecular
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 /**
  * 迷你播放器。悬浮在底部导航之上，覆盖在主内容屏之上（Req 7.1）。
  *
- * 外观：圆角矩形卡片（24dp 圆角），左右 12dp 外边距，与底部导航之间留 8dp 间距，
- * 视觉上呈现为悬浮卡片而非贴边的条带。
- *
- * 交互区域划分：
- * - **左 + 中区域**（封面 + 歌名 + 艺术家）：整块作为单一 [Modifier.clickable] 区域，
- *   点击触发 [onExpand] 展开 PlayerScreen 详情抽屉（Req 7.6）。这块区域语义上代表
- *   "当前歌曲"，符合用户"点歌曲打开详情"的直觉。
- * - **右区域**（播放/暂停 + 下一曲按钮）：独立 [IconButton]，每个 48dp 触控热区，
- *   只触发各自动作（[onPlayPauseToggle] / [onNext]），不参与展开。
- *
- * 可见性：由 [PlayerUiState.isFullPlayerExpanded] 取反控制（Req 7.9，Property 9 互斥）。
- *
- * 验证：Requirements 7.1, 7.2, 7.3, 7.6, 7.7, 7.8, 7.9
+ * 外观升级为与底部导航栏同款的 iOS 级 PrismalAGSL 液态玻璃胶囊体（PrismalCapsule）：
+ * - 长度与底部导航栏严格一致（两端水平外边距 20dp）；
+ * - 紧凑型胶囊高度（56dp），保证视觉体积轻盈舒展，看起来绝不比导航栏（64dp）大；
+ * - 采用真实光学模拟：凸透镜折射、SDF 边缘流光高光（PrismalSpecular）与通透磨砂底座；
+ * - 融入微弱的专辑动态强调色（8%~12%），通透灵动且杜绝死白；
+ * - 避坑指南：禁用 depthInset（防止黑色圆洞），禁用 BlendMode.Plus（防止白雾）。
  */
 @Composable
 fun MiniPlayer(
@@ -91,6 +97,7 @@ fun MiniPlayer(
     onPlayPauseToggle: () -> Unit,
     onNext: () -> Unit,
     modifier: Modifier = Modifier,
+    backdrop: PrismalBackdrop = emptyGlassSource(),
 ) {
     AnimatedVisibility(
         visible = !state.isFullPlayerExpanded,
@@ -121,6 +128,7 @@ fun MiniPlayer(
             onSeek = onSeek,
             onPlayPauseToggle = onPlayPauseToggle,
             onNext = onNext,
+            backdrop = backdrop,
         )
     }
 }
@@ -134,29 +142,44 @@ private fun MiniPlayerContent(
     onSeek: (Long) -> Unit,
     onPlayPauseToggle: () -> Unit,
     onNext: () -> Unit,
+    backdrop: PrismalBackdrop,
 ) {
-    val height = dimensionResource(id = R.dimen.bottom_player_height)
+    val isLightTheme = !isSystemInDarkTheme()
+    val density = LocalDensity.current
     val colorScheme = MaterialTheme.colorScheme
     val albumArtUri = state.currentSong?.albumArtUri
     val coverColor = rememberCoverAccentColor(
         albumArtUri = albumArtUri,
-        fallback = colorScheme.primary,
+        fallback = Color.Unspecified,
     )
-    val isSystemDark = colorScheme.background.luminance() <= 0.5f
-    val isCoverBright = coverColor.luminance() > 0.5f
-    val baseSurface = if (isSystemDark) colorScheme.surfaceContainerHigh else colorScheme.surfaceVariant
-    val coverAlpha = if (isSystemDark) {
-        if (isCoverBright) 0.14f else 0.24f
-    } else {
-        0.26f
+
+    // 导航栏标准磨砂底色（45% 适度透明，确保清透纯正与胶囊边缘清晰）
+    val crystalRimBrush = remember(isLightTheme) {
+        if (isLightTheme) {
+            Brush.verticalGradient(
+                listOf(
+                    Color.White.copy(alpha = 0.90f),
+                    Color.White.copy(alpha = 0.35f),
+                    Color(0xFF000000).copy(alpha = 0.08f)
+                )
+            )
+        } else {
+            Brush.verticalGradient(
+                listOf(
+                    Color.White.copy(alpha = 0.35f),
+                    Color.White.copy(alpha = 0.12f),
+                    Color.Black.copy(alpha = 0.25f)
+                )
+            )
+        }
     }
-    val containerColor = coverColor
-        .copy(alpha = coverAlpha)
-        .compositeOver(baseSurface)
-    val progressTrackColor = coverColor
-        .copy(alpha = 0.42f)
-        .compositeOver(containerColor)
-    val progressColor = colorScheme.onSurface
+
+    val containerColor = if (isLightTheme) {
+        Color.White.copy(alpha = 0.45f)
+    } else {
+        Color(0xFF1E1E1E).copy(alpha = 0.45f)
+    }
+
     val progressFraction = remember(state.progressMs, state.durationMs) {
         if (state.durationMs > 0L) {
             (state.progressMs.toFloat() / state.durationMs.toFloat()).coerceIn(0f, 1f)
@@ -164,110 +187,150 @@ private fun MiniPlayerContent(
             0f
         }
     }
-    Surface(
-        tonalElevation = 3.dp,
-        shadowElevation = 8.dp,
-        color = containerColor,
-        shape = RoundedCornerShape(18.dp),
+
+    // MiniPlayer 胶囊容器：水平 padding 20dp 与导航栏严格对齐，高度 56dp 比导航栏（64dp）更紧凑小巧
+    Box(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 10.dp, vertical = 8.dp)
-            .height(height),
+            .padding(horizontal = 20.dp, vertical = 4.dp)
+            .height(56.dp)
+            .drawPrismalGlass(
+                backdrop = backdrop,
+                shape = { PrismalCapsule() },
+                specular = { PrismalSpecular.Ambient.copy(alpha = 0.85f) },
+                effects = {
+                    applyPrismalGlassEffects(
+                        density = density,
+                        adaptiveLuminance = false,
+                        luminance = 0.5f,
+                        blurRadiusPx = with(density) { 8.dp.toPx() },
+                        refractionHeightPx = with(density) { 16.dp.toPx() },
+                        refractionAmountPx = with(density) { 20.dp.toPx() },
+                        depthEffect = true,
+                        chromaticAberration = 0.45f,
+                    )
+                },
+                depthShadow = {
+                    PrismalDepthShadow(
+                        radius = 12.dp,
+                        offset = DpOffset(0.dp, 4.dp),
+                        color = Color.Black.copy(alpha = if (isLightTheme) 0.14f else 0.32f),
+                    )
+                },
+                depthInset = null,
+                onDrawSurface = {
+                    drawRect(if (isLightTheme) Color.White.copy(alpha = 0.72f) else Color(0xFF222226).copy(alpha = 0.76f))
+                    if (coverColor != Color.Unspecified) {
+                        drawRect(coverColor.copy(alpha = if (isLightTheme) 0.12f else 0.18f))
+                    }
+                },
+            )
+            .border(1.dp, crystalRimBrush, PrismalCapsule()),
     ) {
-        Box(modifier = Modifier.fillMaxSize()) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(start = 8.dp, end = 6.dp, bottom = 2.dp),
+        ) {
+            // ===== 绿色区域：封面 + 歌名 + 艺术家，整块点击展开详情（无涟漪反馈） =====
+            val interactionSource = remember { MutableInteractionSource() }
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier
-                    .fillMaxSize()
-                    .padding(start = 8.dp, end = 4.dp, bottom = 4.dp),
+                    .weight(1f)
+                    .fillMaxHeight()
+                    .combinedClickable(
+                        interactionSource = interactionSource,
+                        indication = null,
+                        role = Role.Button,
+                        onClick = onExpand,
+                        onLongClick = onOpenQueue,
+                    )
+                    .padding(vertical = 4.dp),
             ) {
-                // ===== 绿色区域：封面 + 歌名 + 艺术家，整块点击展开详情（无涟漪反馈） =====
-                val interactionSource = remember { MutableInteractionSource() }
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
+                // 紧凑 40dp 圆形黑胶/封面，留白精致
+                val thumbnailSize = 40.dp
+                MiniPlayerThumbnail(
+                    albumArtUri = albumArtUri,
+                    size = thumbnailSize,
+                )
+
+                val song = state.currentSong
+                val title = song?.title
+                    ?: stringResource(R.string.mini_player_idle_title)
+                val subtitle = song?.artist
+                    ?: stringResource(R.string.mini_player_idle_subtitle)
+
+                Column(
                     modifier = Modifier
                         .weight(1f)
-                        .fillMaxHeight()
-                        .combinedClickable(
-                            interactionSource = interactionSource,
-                            indication = null,
-                            role = Role.Button,
-                            onClick = onExpand,
-                            onLongClick = onOpenQueue,
-                        )
-                        .padding(vertical = 6.dp),
+                        .padding(horizontal = 10.dp),
+                    verticalArrangement = Arrangement.Center,
                 ) {
-                    val thumbnailSize = dimensionResource(id = R.dimen.compact_album_art_size)
-                    MiniPlayerThumbnail(
-                        albumArtUri = albumArtUri,
-                        size = thumbnailSize,
-                    )
-
-                    val song = state.currentSong
-                    val title = song?.title
-                        ?: stringResource(R.string.mini_player_idle_title)
-                    val subtitle = song?.artist
-                        ?: stringResource(R.string.mini_player_idle_subtitle)
-
-                    Column(
-                        modifier = Modifier
-                            .weight(1f)
-                            .padding(horizontal = 12.dp),
-                        verticalArrangement = Arrangement.Center,
-                    ) {
-                        Text(
-                            text = title,
-                            style = MaterialTheme.typography.titleMedium,
-                            color = colorScheme.onSurface,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        Text(
-                            text = subtitle,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                }
-
-                // ===== 红色区域：播放/暂停 + 下一曲按钮，独立点击不参与展开 =====
-                // IconButton 默认 48dp 触控区，按钮视觉本身可以更小但热区保持 48dp
-                // （满足 Material 触摸目标 ≥ 48dp 的无障碍要求）。
-                IconButton(onClick = onPlayPauseToggle) {
-                    Icon(
-                        imageVector = if (state.isPlaying) Icons.Filled.Pause
-                        else Icons.Filled.PlayArrow,
-                        contentDescription = stringResource(
-                            if (state.isPlaying) R.string.cd_pause
-                            else R.string.cd_play
+                    Text(
+                        text = title,
+                        style = MaterialTheme.typography.titleSmall.copy(
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 14.sp,
                         ),
-                        tint = colorScheme.onSurface,
-                        modifier = Modifier.size(32.dp),
+                        color = colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
-                }
-                IconButton(onClick = onNext) {
-                    Icon(
-                        imageVector = Icons.Filled.SkipNext,
-                        contentDescription = stringResource(R.string.cd_next),
-                        tint = colorScheme.onSurface,
+                    Text(
+                        text = subtitle,
+                        style = MaterialTheme.typography.bodySmall.copy(
+                            fontSize = 12.sp,
+                        ),
+                        color = colorScheme.onSurfaceVariant.copy(alpha = 0.75f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
             }
 
-            MiniPlayerProgressBar(
-                progressMs = state.progressMs,
-                durationMs = state.durationMs,
-                progress = progressFraction,
-                trackColor = progressTrackColor,
-                progressColor = progressColor,
-                onSeek = onSeek,
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .padding(horizontal = 12.dp),
-            )
+            // ===== 红色区域：播放/暂停 + 下一曲按钮 =====
+            IconButton(
+                onClick = onPlayPauseToggle,
+                modifier = Modifier.size(38.dp),
+            ) {
+                Icon(
+                    imageVector = if (state.isPlaying) Icons.Filled.Pause
+                    else Icons.Filled.PlayArrow,
+                    contentDescription = stringResource(
+                        if (state.isPlaying) R.string.cd_pause
+                        else R.string.cd_play
+                    ),
+                    tint = colorScheme.onSurface,
+                    modifier = Modifier.size(24.dp),
+                )
+            }
+            IconButton(
+                onClick = onNext,
+                modifier = Modifier.size(38.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.SkipNext,
+                    contentDescription = stringResource(R.string.cd_next),
+                    tint = colorScheme.onSurface,
+                    modifier = Modifier.size(24.dp),
+                )
+            }
         }
+
+        // 底部嵌入式极细进度条
+        MiniPlayerProgressBar(
+            progressMs = state.progressMs,
+            durationMs = state.durationMs,
+            progress = progressFraction,
+            trackColor = if (isLightTheme) Color.Black.copy(alpha = 0.08f) else Color.White.copy(alpha = 0.12f),
+            progressColor = Color(0xFF0455E5), // 与导航栏同款经典科技蓝
+            onSeek = onSeek,
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .padding(horizontal = 22.dp, vertical = 2.dp),
+        )
     }
 }
 
@@ -291,7 +354,7 @@ private fun MiniPlayerProgressBar(
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .height(14.dp)
+            .height(10.dp)
             .pointerInput(durationMs, progressMs) {
                 if (durationMs <= 0L) return@pointerInput
                 detectDragGestures(
@@ -309,7 +372,7 @@ private fun MiniPlayerProgressBar(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(3.dp)
+                .height(2.5.dp)
                 .clip(RoundedCornerShape(50))
                 .background(trackColor),
         ) {
@@ -407,12 +470,6 @@ private suspend fun extractCoverAccentColor(
 
 /**
  * 迷你播放器左侧的小封面。
- *
- * - 有 [albumArtUri] 时通过 Coil 加载封面图，圆形裁切；
- *   加载失败 / 取不到时回退到 [FallbackThumbnail]（音符占位）。
- * - [albumArtUri] 为 null 时直接渲染占位，避免触发 Coil。
- *
- * 后续展开动画由播放器容器统一编排，这里只负责稳定渲染缩略图。
  */
 @Composable
 private fun MiniPlayerThumbnail(

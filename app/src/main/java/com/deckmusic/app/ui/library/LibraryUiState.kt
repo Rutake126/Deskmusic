@@ -23,12 +23,10 @@ enum class LibrarySortMode { TITLE, ARTIST, ALBUM, DURATION }
  */
 enum class OnlineSourceFilter(val displayName: String, val key: String) {
     ALL("全部", ""),
-    NETEASE("网易云", "netease"),
+    NETEASE("网易", "netease"),
     QQ("QQ音乐", "qq"),
-    BILIBILI("哔哩哔哩", "bilibili"),
+    BILIBILI("B站", "bilibili"),
     YOUTUBE("YouTube", "ytmusic"),
-    KUGOU("酷狗", "kg"),
-    KUWO("酷我", "kw"),
     LOCAL("本地歌曲", "local"),
 }
 

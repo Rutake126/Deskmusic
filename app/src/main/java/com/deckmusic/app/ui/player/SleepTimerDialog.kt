@@ -62,8 +62,8 @@ fun SleepTimerDialog(
     onSelectMinutes: (Int) -> Unit,
     onCancelTimer: () -> Unit = {},
     onDismiss: () -> Unit,
-    accentColor: Color = Color(0xFF4E6354),
-    surfaceColor: Color = Color(0xFF202621),
+    accentColor: Color = Color(0xFF2563EB),
+    surfaceColor: Color = Color(0xFF161F2E),
     textColor: Color = Color.White,
     textSecondary: Color = Color.White.copy(alpha = 0.65f),
 ) {

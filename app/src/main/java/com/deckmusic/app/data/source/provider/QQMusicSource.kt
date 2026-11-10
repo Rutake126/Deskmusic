@@ -10,8 +10,10 @@ import com.deckmusic.app.data.source.provider.account.OnlineAccountManager
 import com.deckmusic.app.data.source.provider.codec.QQMusicQrcCodec
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONObject
 import java.net.URLEncoder
 import java.security.MessageDigest
@@ -43,6 +45,15 @@ data class QQAuthCredentials(
     val guid: String,
 )
 
+enum class ResolveFailureCause {
+    GENERAL,
+    CORRUPTED_SONG_MID,
+    MEDIA_MID_MISSING,
+    VKEY_EMPTY_PURL,
+    AUTH_CONTEXT_INCOMPLETE,
+    RESOURCE_UNAVAILABLE,
+}
+
 /**
  * QQ 音乐单曲音源解析强类型结果
  */
@@ -52,7 +63,11 @@ sealed interface QQResolveResult {
     data class InvalidRequest(val code: Int, val message: String) : QQResolveResult
     data class AuthFailure(val reason: String) : QQResolveResult
     data class NoSource(val reason: String) : QQResolveResult
-    data class TemporaryFailure(val reason: String, val cause: Throwable? = null) : QQResolveResult
+    data class TemporaryFailure(
+        val reason: String,
+        val cause: Throwable? = null,
+        val failureCause: ResolveFailureCause = ResolveFailureCause.GENERAL,
+    ) : QQResolveResult
     data class RateLimited(val retryAfterMs: Long? = null) : QQResolveResult
 }
 
@@ -82,18 +97,57 @@ class QQMusicSource @Inject constructor(
 
     private val mediaMidCache = object : android.util.LruCache<String, String>(200) {}
 
+    enum class MediaMidFailureReason {
+        NONE,
+        CORRUPTED_SONG_MID,
+        MEDIA_MID_NOT_FOUND,
+        MEDIA_MID_REQUEST_FAILED,
+        MEDIA_MID_EMPTY_RESPONSE,
+        MEDIA_MID_PARSE_FAILED,
+    }
+
+    data class FetchMediaMidResult(
+        val mediaMid: String?,
+        val failureReason: MediaMidFailureReason = MediaMidFailureReason.NONE,
+        val httpCode: Int = -1,
+        val result: Int = -1,
+        val subcode: Int = -1,
+        val source: String = "NONE",
+    )
+
     /**
-     * 针对指定 cleanSongMid 动态查询获取真实的底层音频物理文件 media_mid。
-     * 双重兜底：优先使用轻量 pf_song_detail_svr RPC (免签名)，失败时回退至单曲详情 CGI。
+     * 针对指定 cleanSongMid 动态查询获取真实的底层音频物理文件 media_mid，返回详细诊断结果。
+     * 明确区分：CORRUPTED_SONG_MID, MEDIA_MID_NOT_FOUND, MEDIA_MID_REQUEST_FAILED, MEDIA_MID_EMPTY_RESPONSE, MEDIA_MID_PARSE_FAILED。
      */
-    suspend fun fetchMediaMid(songMid: String): String? = withContext(Dispatchers.IO) {
+    suspend fun fetchMediaMidDetailed(songMid: String): FetchMediaMidResult = withContext(Dispatchers.IO) {
         val cleanSongMid = songMid.trim().removePrefix("online://qq/").substringBefore("?").substringBefore("/")
-        if (cleanSongMid.isBlank()) return@withContext null
+        if (cleanSongMid.isBlank()) {
+            return@withContext FetchMediaMidResult(null, MediaMidFailureReason.MEDIA_MID_NOT_FOUND)
+        }
+        if (cleanSongMid.startsWith("-") || (cleanSongMid.all { it.isDigit() } && cleanSongMid.length < 8)) {
+            val errLog = "[QQMediaMid][RESULT] songMid=$cleanSongMid, httpCode=-1, result=-1, subcode=-1, mediaMid=null, success=false, failureReason=CORRUPTED_SONG_MID"
+            Log.w("QQMusicVkey", errLog)
+            try { AppLogCollector.append("QQMusicVkey", errLog) } catch (_: Throwable) {}
+            return@withContext FetchMediaMidResult(null, MediaMidFailureReason.CORRUPTED_SONG_MID)
+        }
 
         synchronized(mediaMidCache) {
             val cached = mediaMidCache.get(cleanSongMid)
-            if (!cached.isNullOrBlank()) return@withContext cached
+            if (!cached.isNullOrBlank()) {
+                val hitLog = "[QQMediaMid][RESULT] songMid=$cleanSongMid, httpCode=200, result=0, subcode=0, mediaMid=$cached, success=true, source=CACHE"
+                Log.d("QQMusicVkey", hitLog)
+                return@withContext FetchMediaMidResult(cached, MediaMidFailureReason.NONE, 200, 0, 0, "CACHE")
+            }
         }
+
+        val startLog = "[QQMediaMid][START] songMid=$cleanSongMid"
+        Log.i("QQMusicVkey", startLog)
+        try { AppLogCollector.append("QQMusicVkey", startLog) } catch (_: Throwable) {}
+
+        var lastHttpCode = -1
+        var lastResult = -1
+        var lastSubcode = -1
+        var finalFailureReason = MediaMidFailureReason.MEDIA_MID_NOT_FOUND
 
         // 1. 优先使用轻量 pf_song_detail_svr RPC (规范携带 comm 与 sign 签名)
         val rpcMediaMid = runCatching {
@@ -119,26 +173,44 @@ class QQMusicSource @Inject constructor(
                 .header("Referer", REFERER)
                 .build()
             client.newCall(req).execute().use { resp ->
-                if (!resp.isSuccessful) return@use null
+                lastHttpCode = resp.code
+                if (!resp.isSuccessful) {
+                    finalFailureReason = MediaMidFailureReason.MEDIA_MID_REQUEST_FAILED
+                    return@use null
+                }
                 val body = resp.body?.string().orEmpty()
-                val json = JSONObject(body)
-                val trackInfo = json.optJSONObject("songinfo")
+                if (body.isBlank()) {
+                    finalFailureReason = MediaMidFailureReason.MEDIA_MID_EMPTY_RESPONSE
+                    return@use null
+                }
+                val json = try { JSONObject(body) } catch (_: Exception) {
+                    finalFailureReason = MediaMidFailureReason.MEDIA_MID_PARSE_FAILED
+                    return@use null
+                }
+                val songinfo = json.optJSONObject("songinfo")
+                lastResult = songinfo?.optInt("code", -1) ?: -1
+                lastSubcode = songinfo?.optInt("subcode", 0) ?: 0
+                val trackInfo = songinfo
                     ?.optJSONObject("data")
                     ?.optJSONObject("track_info")
                 val fileObj = trackInfo?.optJSONObject("file")
-                fileObj?.optString("media_mid")?.takeIf { it.isNotBlank() }
+                val foundMid = fileObj?.optString("media_mid")?.takeIf { it.isNotBlank() }
                     ?: trackInfo?.optString("media_mid")?.takeIf { it.isNotBlank() }
+                if (foundMid.isNullOrBlank()) {
+                    finalFailureReason = MediaMidFailureReason.MEDIA_MID_NOT_FOUND
+                }
+                foundMid
             }
         }.getOrNull()
 
         if (!rpcMediaMid.isNullOrBlank()) {
-            val hitLog = "[QQVKey] fetchMediaMid hit via pf_song_detail_svr for songMid=$cleanSongMid, mediaMid=$rpcMediaMid"
+            val hitLog = "[QQMediaMid][RESULT] songMid=$cleanSongMid, httpCode=$lastHttpCode, result=$lastResult, subcode=$lastSubcode, mediaMid=$rpcMediaMid, success=true, source=pf_song_detail_svr"
             Log.i("QQMusicVkey", hitLog)
             try { AppLogCollector.append("QQMusicVkey", hitLog) } catch (_: Throwable) {}
             synchronized(mediaMidCache) {
                 mediaMidCache.put(cleanSongMid, rpcMediaMid)
             }
-            return@withContext rpcMediaMid
+            return@withContext FetchMediaMidResult(rpcMediaMid, MediaMidFailureReason.NONE, lastHttpCode, lastResult, lastSubcode, "pf_song_detail_svr")
         }
 
         // 2. 备用兜底：单曲详情 CGI (fcg_play_single_song.fcg)
@@ -150,28 +222,53 @@ class QQMusicSource @Inject constructor(
                 .header("Referer", REFERER)
                 .build()
             client.newCall(req).execute().use { resp ->
-                if (!resp.isSuccessful) return@use null
+                lastHttpCode = resp.code
+                if (!resp.isSuccessful) {
+                    finalFailureReason = MediaMidFailureReason.MEDIA_MID_REQUEST_FAILED
+                    return@use null
+                }
                 val body = resp.body?.string().orEmpty()
-                val json = JSONObject(body)
+                if (body.isBlank()) {
+                    finalFailureReason = MediaMidFailureReason.MEDIA_MID_EMPTY_RESPONSE
+                    return@use null
+                }
+                val json = try { JSONObject(body) } catch (_: Exception) {
+                    finalFailureReason = MediaMidFailureReason.MEDIA_MID_PARSE_FAILED
+                    return@use null
+                }
+                lastResult = json.optInt("code", -1)
                 val fileObj = json.optJSONArray("data")
                     ?.optJSONObject(0)
                     ?.optJSONObject("file")
-                fileObj?.optString("media_mid")?.takeIf { it.isNotBlank() }
+                val foundMid = fileObj?.optString("media_mid")?.takeIf { it.isNotBlank() }
+                if (foundMid.isNullOrBlank()) {
+                    finalFailureReason = MediaMidFailureReason.MEDIA_MID_NOT_FOUND
+                }
+                foundMid
             }
         }.getOrNull()
 
         if (!cgiMediaMid.isNullOrBlank()) {
-            val hitLog = "[QQVKey] fetchMediaMid hit via cgi for songMid=$cleanSongMid, mediaMid=$cgiMediaMid"
+            val hitLog = "[QQMediaMid][RESULT] songMid=$cleanSongMid, httpCode=$lastHttpCode, result=$lastResult, subcode=$lastSubcode, mediaMid=$cgiMediaMid, success=true, source=cgi"
             Log.i("QQMusicVkey", hitLog)
             try { AppLogCollector.append("QQMusicVkey", hitLog) } catch (_: Throwable) {}
             synchronized(mediaMidCache) {
                 mediaMidCache.put(cleanSongMid, cgiMediaMid)
             }
-            return@withContext cgiMediaMid
+            return@withContext FetchMediaMidResult(cgiMediaMid, MediaMidFailureReason.NONE, lastHttpCode, lastResult, lastSubcode, "cgi")
         }
 
-        null
+        val failLog = "[QQMediaMid][RESULT] songMid=$cleanSongMid, httpCode=$lastHttpCode, result=$lastResult, subcode=$lastSubcode, mediaMid=null, success=false, failureReason=$finalFailureReason"
+        Log.w("QQMusicVkey", failLog)
+        try { AppLogCollector.append("QQMusicVkey", failLog) } catch (_: Throwable) {}
+        FetchMediaMidResult(null, finalFailureReason, lastHttpCode, lastResult, lastSubcode, "NONE")
     }
+
+    /**
+     * 针对指定 cleanSongMid 动态查询获取真实的底层音频物理文件 media_mid。
+     * 双重兜底：优先使用轻量 pf_song_detail_svr RPC (免签名)，失败时回退至单曲详情 CGI。
+     */
+    suspend fun fetchMediaMid(songMid: String): String? = fetchMediaMidDetailed(songMid).mediaMid
 
 
     /**
@@ -260,15 +357,24 @@ class QQMusicSource @Inject constructor(
                 })
             }
 
-            val root = rpc(reqPayload.toString(), creds = creds, ct = 20, cv = 120200)
-                ?: return@withContext emptyList()
-
-            val body = root.optJSONObject("search")?.optJSONObject("data")?.optJSONObject("body")
-            val songList = body?.optJSONArray("item_song")
+            var root = rpc(reqPayload.toString(), creds = creds, ct = 20, cv = 120200)
+            var body = root?.optJSONObject("search")?.optJSONObject("data")?.optJSONObject("body")
+            var songList = body?.optJSONArray("item_song")
                 ?: body?.optJSONObject("song")?.optJSONArray("list")
-                ?: root.optJSONObject("data")?.optJSONObject("song")?.optJSONArray("list")
-                ?: root.optJSONArray("songlist")
-                ?: return@withContext emptyList()
+                ?: root?.optJSONObject("data")?.optJSONObject("song")?.optJSONArray("list")
+                ?: root?.optJSONArray("songlist")
+
+            if (songList == null || songList.length() == 0) {
+                // 网络冷启动或首次未命中时立即重试一次
+                root = rpc(reqPayload.toString(), creds = creds, ct = 20, cv = 120200)
+                body = root?.optJSONObject("search")?.optJSONObject("data")?.optJSONObject("body")
+                songList = body?.optJSONArray("item_song")
+                    ?: body?.optJSONObject("song")?.optJSONArray("list")
+                    ?: root?.optJSONObject("data")?.optJSONObject("song")?.optJSONArray("list")
+                    ?: root?.optJSONArray("songlist")
+            }
+
+            if (songList == null || songList.length() == 0) return@withContext emptyList()
 
             val result = mutableListOf<Song>()
             for (i in 0 until songList.length()) {
@@ -438,9 +544,9 @@ class QQMusicSource @Inject constructor(
                 return@withContext vkeyResult
             }
 
-            val finalFailMsg = "[QQMusicVkey][ALL_FAILED] id=$resolveId caller=$caller songMid=$cleanSongMid cannot be resolved by Vkey or fallbacks"
-            Log.e("QQMusicVkey", finalFailMsg)
-            try { AppLogCollector.append("QQMusicVkey", finalFailMsg) } catch (_: Throwable) {}
+            if (vkeyResult is QQResolveResult.TemporaryFailure) {
+                return@withContext vkeyResult
+            }
             QQResolveResult.TemporaryFailure("QQ音乐直链解析失败: $cleanSongMid")
         } catch (e: Exception) {
             val errLog = "[QQMusicVkey][RESOLVE_EXCEPTION] id=$resolveId caller=$caller songMid=$cleanSongMid, err=${e.message}"
@@ -623,10 +729,13 @@ class QQMusicSource @Inject constructor(
 
             val requestStr = root.toString()
             val sign = signProvider.sign(requestStr)
-            val url = "https://u.y.qq.com/cgi-bin/musicu.fcg?sign=$sign&data=${URLEncoder.encode(requestStr, "UTF-8")}"
+            val url = "https://u.y.qq.com/cgi-bin/musicu.fcg?sign=$sign"
+            val mediaType = "application/json; charset=utf-8".toMediaType()
+            val requestBody = requestStr.toRequestBody(mediaType)
 
             val requestBuilder = Request.Builder()
                 .url(url)
+                .post(requestBody)
                 .header("User-Agent", USER_AGENT)
                 .header("Referer", REFERER)
 
@@ -1843,14 +1952,19 @@ class QQMusicSource @Inject constructor(
 
         // 解析真实底层音频物理文件 mediaMid：优先使用传参 Hint，其次查询缓存/单曲详情，若最终仍缺失则安全 fallback 至 cleanSongMid
         val discoveredMediaMid = mediaMidHint?.takeIf { it.isNotBlank() } ?: fetchMediaMid(cleanSongMid)
-        val mediaMid = if (!discoveredMediaMid.isNullOrBlank()) {
-            discoveredMediaMid
-        } else {
-            val fallbackMsg = "[QQVKey] mediaMid missing for songMid=$cleanSongMid, fallback to songMid"
-            Log.w("QQMusicVkey", fallbackMsg)
-            try { AppLogCollector.append("QQMusicVkey", fallbackMsg) } catch (_: Throwable) {}
-            cleanSongMid
+        val (mediaMid, mediaMidSource) = when {
+            !mediaMidHint.isNullOrBlank() -> mediaMidHint to "HINT"
+            !discoveredMediaMid.isNullOrBlank() -> discoveredMediaMid to "FETCHED"
+            else -> {
+                val fallbackMsg = "[QQVKey] mediaMid missing for songMid=$cleanSongMid, fallback to songMid (mediaMidSource=SONG_MID_FALLBACK)"
+                Log.w("QQMusicVkey", fallbackMsg)
+                try { AppLogCollector.append("QQMusicVkey", fallbackMsg) } catch (_: Throwable) {}
+                cleanSongMid to "SONG_MID_FALLBACK"
+            }
         }
+        val mediaLog = "[QQVKey] mediaMid resolved: mediaMid=$mediaMid, mediaMidSource=$mediaMidSource for cleanSongMid=$cleanSongMid"
+        Log.i("QQMusicVkey", mediaLog)
+        try { AppLogCollector.append("QQMusicVkey", mediaLog) } catch (_: Throwable) {}
 
         val candidates = listOf(
             buildFilename(mediaMid, "SQ") to "SQ",
@@ -1861,7 +1975,7 @@ class QQMusicSource @Inject constructor(
         var lastAuthResultCode: Int? = null
 
         for ((filename, qualityLabel) in candidates) {
-            val reqMsg = "[QQSource][VKEY_REQUEST] caller=$caller, songMid=$cleanSongMid, mediaMid=$mediaMid, filename=$filename, quality=$qualityLabel, authState=${auth.authenticationState}, loginFlag=$loginFlag, sessionId=${auth.authSessionId}"
+            val reqMsg = "[QQSource][VKEY_REQUEST] caller=$caller, songMid=$cleanSongMid, mediaMid=$mediaMid, mediaMidSource=$mediaMidSource, filename=$filename, quality=$qualityLabel, authState=${auth.authenticationState}, loginFlag=$loginFlag, sessionId=${auth.authSessionId}"
             Log.d("QQMusicVkey", reqMsg)
             try { AppLogCollector.append("QQMusicVkey", reqMsg) } catch (_: Throwable) {}
 
@@ -1959,7 +2073,7 @@ class QQMusicSource @Inject constructor(
                     val subcode = midurlinfo?.optInt("subcode", -999) ?: -999
                     val hasVkey = !midurlinfo?.optString("vkey").isNullOrBlank()
 
-                    val vkeyResultLog = "[QQSource][VKEY_RESULT] caller=$caller, songMid=$cleanSongMid, mediaMid=$mediaMid, filename=$filename, req0Code=$req0Code, purlPresent=${purl.isNotBlank()}, result=$result, subcode=$subcode, hasVkey=$hasVkey, sipCount=${sipArr?.length() ?: 0}"
+                    val vkeyResultLog = "[QQSource][VKEY_RESULT] caller=$caller, songMid=$cleanSongMid, mediaMid=$mediaMid, mediaMidSource=$mediaMidSource, filename=$filename, req0Code=$req0Code, purlPresent=${purl.isNotBlank()}, result=$result, subcode=$subcode, hasVkey=$hasVkey, sipCount=${sipArr?.length() ?: 0}"
                     Log.i("QQMusicVkey", vkeyResultLog)
                     try { AppLogCollector.append("QQMusicVkey", vkeyResultLog) } catch (_: Throwable) {}
 
@@ -2032,7 +2146,217 @@ class QQMusicSource @Inject constructor(
             return QQResolveResult.PermissionDenied("当前曲目无对应音质播放权限或账号权限受限(104003)", 104003)
         }
 
-        return QQResolveResult.TemporaryFailure("All VKey candidates returned empty purl")
+        val failureCause = when {
+            cleanSongMid.startsWith("-") || (cleanSongMid.all { it.isDigit() } && cleanSongMid.length < 8) -> ResolveFailureCause.CORRUPTED_SONG_MID
+            discoveredMediaMid.isNullOrBlank() && mediaMidHint.isNullOrBlank() -> ResolveFailureCause.MEDIA_MID_MISSING
+            else -> ResolveFailureCause.VKEY_EMPTY_PURL
+        }
+        val detailedReason = when (failureCause) {
+            ResolveFailureCause.CORRUPTED_SONG_MID -> "QQ音乐歌曲标识异常(CORRUPTED_SONG_MID: $cleanSongMid)"
+            ResolveFailureCause.MEDIA_MID_MISSING -> "QQ音乐媒体资源标识缺失且回退未命中(MEDIA_MID_MISSING: $cleanSongMid)"
+            ResolveFailureCause.VKEY_EMPTY_PURL -> "QQ音乐所有候选音质VKey均返回空地址(VKEY_EMPTY_PURL: $cleanSongMid)"
+            else -> "All VKey candidates returned empty purl"
+        }
+        return QQResolveResult.TemporaryFailure(detailedReason, failureCause = failureCause)
+    }
+
+    data class VKeyCandidateDiagnosis(
+        val quality: String,
+        val filename: String,
+        val httpCode: Int,
+        val req0Code: Int,
+        val result: Int,
+        val subcode: Int,
+        val sipCount: Int,
+        val purlPresent: Boolean,
+        val hasVkey: Boolean,
+        val purlUrl: String? = null,
+    )
+
+    data class QQPlaybackDiagnosis(
+        val songMid: String,
+        val mediaMid: String?,
+        val mediaMidSource: String,
+        val authState: String,
+        val uinPresent: Boolean,
+        val guidPresent: Boolean,
+        val authKeySource: String,
+        val authKeyPresent: Boolean,
+        val authstPresent: Boolean,
+        val sq: VKeyCandidateDiagnosis?,
+        val hq: VKeyCandidateDiagnosis?,
+        val lq: VKeyCandidateDiagnosis?,
+        val diagnosis: String,
+        val playableUrl: String? = null,
+    )
+
+    /**
+     * 仅用于开发调试与排查的 QQ 播放诊断接口。
+     * 完整输出曲目解析全链路各阶段状态，准确识别根因。
+     */
+    suspend fun diagnoseQQPlayback(songMid: String): QQPlaybackDiagnosis = withContext(Dispatchers.IO) {
+        val cleanSongMid = songMid.trim().removePrefix("online://qq/").substringBefore("?").substringBefore("/")
+        val auth = getAuthContext()
+        val authKeyType = when {
+            !auth.cookiesMap["qm_keyst"].isNullOrBlank() -> "qm_keyst"
+            !auth.cookiesMap["qqmusic_key"].isNullOrBlank() -> "qqmusic_key"
+            !auth.cookiesMap["musickey"].isNullOrBlank() -> "musickey"
+            !auth.cookiesMap["psrf_musickey"].isNullOrBlank() -> "psrf_musickey"
+            !auth.cookiesMap["psrf_qqaccess_token"].isNullOrBlank() -> "psrf_qqaccess_token"
+            !auth.cookiesMap["p_skey"].isNullOrBlank() -> "p_skey"
+            !auth.cookiesMap["skey"].isNullOrBlank() -> "skey"
+            else -> "NONE"
+        }
+        val appAuthKey = auth.cookiesMap["qm_keyst"]
+            ?: auth.cookiesMap["qqmusic_key"]
+            ?: auth.cookiesMap["musickey"]
+            ?: auth.cookiesMap["psrf_musickey"]
+
+        val mediaResult = fetchMediaMidDetailed(cleanSongMid)
+        val (mediaMid, mediaMidSource) = when {
+            !mediaResult.mediaMid.isNullOrBlank() -> mediaResult.mediaMid to "FETCHED"
+            else -> cleanSongMid to "SONG_MID_FALLBACK"
+        }
+
+        var sqDiag: VKeyCandidateDiagnosis? = null
+        var hqDiag: VKeyCandidateDiagnosis? = null
+        var lqDiag: VKeyCandidateDiagnosis? = null
+        var hitPlayableUrl: String? = null
+
+        val qualities = listOf("SQ", "HQ", "LQ")
+        for (q in qualities) {
+            val filename = buildFilename(mediaMid, q)
+            val paramObj = JSONObject().apply {
+                put("filename", org.json.JSONArray().apply { put(filename) })
+                put("guid", auth.guid)
+                put("songmid", org.json.JSONArray().apply { put(cleanSongMid) })
+                put("songtype", org.json.JSONArray().apply { put(0) })
+                put("uin", auth.uinOrZero)
+                put("loginflag", auth.loginFlag)
+                put("platform", "20")
+            }
+            val req0Obj = JSONObject().apply {
+                put("module", "vkey.GetVkeyServer")
+                put("method", "CgiGetVkey")
+                put("param", paramObj)
+            }
+            val commObj = JSONObject().apply {
+                put("uin", auth.uinOrZero)
+                put("format", "json")
+                put("ct", 19)
+                put("cv", 0)
+                if (!appAuthKey.isNullOrBlank()) {
+                    put("authst", appAuthKey)
+                }
+                if (auth.gTk > 0L) {
+                    put("g_tk", auth.gTk)
+                }
+            }
+            val reqPayload = JSONObject().apply {
+                put("req_0", req0Obj)
+                put("comm", commObj)
+            }.toString()
+
+            val sign = signProvider.sign(reqPayload)
+            val gTkParam = if (auth.gTk > 0L) "&g_tk=${auth.gTk}" else ""
+            val url = "https://u.y.qq.com/cgi-bin/musicu.fcg?sign=$sign$gTkParam&data=${URLEncoder.encode(reqPayload, "UTF-8")}"
+            val requestBuilder = Request.Builder()
+                .url(url)
+                .header("User-Agent", USER_AGENT)
+                .header("Referer", REFERER)
+            if (auth.cookieHeader.isNotBlank()) {
+                requestBuilder.header("Cookie", auth.cookieHeader)
+            }
+
+            try {
+                client.newCall(requestBuilder.build()).execute().use { response ->
+                    val httpCode = response.code
+                    val body = response.body?.string().orEmpty()
+                    val root = JSONObject(body)
+                    val req0 = root.optJSONObject("req_0")
+                    val req0Code = req0?.optInt("code", -1) ?: -1
+                    val data = req0?.optJSONObject("data")
+                    val sipArr = data?.optJSONArray("sip")
+                    val midurlinfo = data?.optJSONArray("midurlinfo")?.optJSONObject(0)
+                    val purl = midurlinfo?.optString("purl").orEmpty()
+                    val result = midurlinfo?.optInt("result", -999) ?: -999
+                    val subcode = midurlinfo?.optInt("subcode", -999) ?: -999
+                    val hasVkey = !midurlinfo?.optString("vkey").isNullOrBlank()
+
+                    var purlUrl: String? = null
+                    if (purl.isNotBlank() && sipArr != null && sipArr.length() > 0) {
+                        val sip = sipArr.optString(0)
+                        val sep = if (sip.endsWith("/")) "" else "/"
+                        purlUrl = "$sip$sep${purl.removePrefix("/")}"
+                        if (hitPlayableUrl == null) {
+                            hitPlayableUrl = purlUrl
+                        }
+                    }
+
+                    val candidateDiag = VKeyCandidateDiagnosis(
+                        quality = q,
+                        filename = filename,
+                        httpCode = httpCode,
+                        req0Code = req0Code,
+                        result = result,
+                        subcode = subcode,
+                        sipCount = sipArr?.length() ?: 0,
+                        purlPresent = purl.isNotBlank(),
+                        hasVkey = hasVkey,
+                        purlUrl = purlUrl,
+                    )
+                    when (q) {
+                        "SQ" -> sqDiag = candidateDiag
+                        "HQ" -> hqDiag = candidateDiag
+                        "LQ" -> lqDiag = candidateDiag
+                    }
+                }
+            } catch (e: Exception) {
+                val candidateDiag = VKeyCandidateDiagnosis(
+                    quality = q,
+                    filename = filename,
+                    httpCode = -1,
+                    req0Code = -1,
+                    result = -1,
+                    subcode = -1,
+                    sipCount = 0,
+                    purlPresent = false,
+                    hasVkey = false,
+                    purlUrl = null,
+                )
+                when (q) {
+                    "SQ" -> sqDiag = candidateDiag
+                    "HQ" -> hqDiag = candidateDiag
+                    "LQ" -> lqDiag = candidateDiag
+                }
+            }
+        }
+
+        val finalDiagnosis = when {
+            cleanSongMid.startsWith("-") -> "CORRUPTED_SONG_MID"
+            mediaResult.mediaMid.isNullOrBlank() -> "MEDIA_MID_MISSING"
+            hitPlayableUrl != null -> "PLAYABLE"
+            sqDiag?.result == 104003 && hqDiag?.result == 104003 && lqDiag?.result == 104003 -> "PERMISSION_RESTRICTED_104003"
+            sqDiag?.req0Code == 104009 -> "INVALIDQ_104009"
+            else -> "ALL_VKEY_EMPTY_PURL"
+        }
+
+        QQPlaybackDiagnosis(
+            songMid = cleanSongMid,
+            mediaMid = mediaResult.mediaMid,
+            mediaMidSource = mediaMidSource,
+            authState = auth.authenticationState.name,
+            uinPresent = !auth.uin.isNullOrBlank() && auth.uin != "0",
+            guidPresent = auth.guid.isNotBlank(),
+            authKeySource = authKeyType,
+            authKeyPresent = !auth.authKey.isNullOrBlank(),
+            authstPresent = !appAuthKey.isNullOrBlank(),
+            sq = sqDiag,
+            hq = hqDiag,
+            lq = lqDiag,
+            diagnosis = finalDiagnosis,
+            playableUrl = hitPlayableUrl,
+        )
     }
 }
 

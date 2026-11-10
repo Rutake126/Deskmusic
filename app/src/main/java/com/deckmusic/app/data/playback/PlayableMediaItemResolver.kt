@@ -146,9 +146,25 @@ class PlayableMediaItemResolver @Inject constructor(
         val isQQMusic = song.sourcePath.startsWith("online://qq/") || song.sourcePath.contains("/tx/")
 
         if (isQQMusic) {
+            // 自愈防御：若曲目 sourcePath 的 mid 为负数哈希脏数据（如 online://qq/-1407733559），尝试从 song.uri 中自愈提取真实 songMid
+            val effectiveSourcePath = if (song.sourcePath.startsWith("online://qq/-")) {
+                val uriStr = song.uri.toString()
+                val qqMid = Regex("""ryqq/songDetail/([a-zA-Z0-9]+)""").find(uriStr)?.groupValues?.get(1)
+                    ?: uriStr.substringAfterLast("/").takeIf { !it.startsWith("-") && it.length >= 8 && !it.contains(":") && !it.contains("?") }
+                if (!qqMid.isNullOrBlank()) {
+                    val healed = "online://qq/$qqMid"
+                    Log.w(TAG, "[PLAYBACK_RESOLVE][HEAL_CORRUPTED_QQ_MID] Repaired corrupt sourcePath '${song.sourcePath}' -> '$healed' for songId=${song.id}, title=${song.title}")
+                    healed
+                } else {
+                    song.sourcePath
+                }
+            } else {
+                song.sourcePath
+            }
+
             // QQ 音乐直接通过原生强化链路进行单次解析，彻底杜绝先走通用代理再走官方详情的翻倍请求！
             val qqResult = runCatching {
-                providerManager.qqMusic.resolveStreamDetailed(song.sourcePath, caller = caller)
+                providerManager.qqMusic.resolveStreamDetailed(effectiveSourcePath, caller = caller)
             }.getOrElse { t ->
                 val isTimeoutOrNet = t is java.io.IOException || t is java.net.SocketTimeoutException || t is java.net.UnknownHostException
                 return if (isTimeoutOrNet) {

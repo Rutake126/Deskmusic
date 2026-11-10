@@ -34,38 +34,38 @@ data class PlayerDynamicTheme(
 ) {
     companion object {
         val Default = PlayerDynamicTheme(
-            backgroundTop = Color(0xFFD0E9D4),       // PlayerPanelMint
-            backgroundBottom = Color(0xFFF4FBF3),    // PlayerBackgroundSage
-            ambientGlow = Color(0xFF849B89).copy(alpha = 0.22f),
-            surface = Color(0xFFD0E9D4),
-            accent = Color(0xFF4E6354),              // PlayerAccentGreen
+            backgroundTop = Color(0xFFEFF1F4),       // Light gray top
+            backgroundBottom = Color(0xFFF0F2F5),    // Light gray bottom
+            ambientGlow = Color(0xFF2563EB).copy(alpha = 0.16f), // Vibrant Royal blue glow
+            surface = Color(0xFFFFFFFF),             // Pure white card
+            accent = Color(0xFF2563EB),              // Royal blue
             onAccent = Color.White,
-            textPrimary = Color(0xFF171D18),         // PlayerTextInk
-            textSecondary = Color(0xFF171D18).copy(alpha = 0.65f),
-            textTertiary = Color(0xFF171D18).copy(alpha = 0.45f),
-            controlTint = Color(0xFF171D18),
-            progressTrack = Color(0xFF171D18).copy(alpha = 0.16f),
-            progressActive = Color(0xFF4E6354),
-            playButtonContainer = Color(0xFF4E6354),
+            textPrimary = Color(0xFF111827),         // Deep black
+            textSecondary = Color(0xFF6B7280),       // Medium gray
+            textTertiary = Color(0xFF9CA3AF),
+            controlTint = Color(0xFF111827),
+            progressTrack = Color(0xFF111827).copy(alpha = 0.12f),
+            progressActive = Color(0xFF2563EB),      // Royal blue
+            playButtonContainer = Color(0xFF2563EB), // Royal blue
             playButtonIcon = Color.White,
             isDark = false,
         )
 
         val DarkDefault = PlayerDynamicTheme(
-            backgroundTop = Color(0xFF18221A),       // Deep muted sage charcoal
-            backgroundBottom = Color(0xFF0C0F0C),    // PlayerBackgroundDark
-            ambientGlow = Color(0xFF354B3B).copy(alpha = 0.25f),
-            surface = Color(0xFF18221A),
-            accent = Color(0xFFB5CCB9),              // DarkPrimary
-            onAccent = Color(0xFF1C3322),
-            textPrimary = Color(0xFFE4EAE3),
-            textSecondary = Color(0xFFE4EAE3).copy(alpha = 0.65f),
-            textTertiary = Color(0xFFE4EAE3).copy(alpha = 0.42f),
-            controlTint = Color(0xFFE4EAE3),
+            backgroundTop = Color(0xFF161F2E),       // Deep slate charcoal
+            backgroundBottom = Color(0xFF0B0F17),    // High contrast night
+            ambientGlow = Color(0xFF3B82F6).copy(alpha = 0.20f),
+            surface = Color(0xFF161F2E),
+            accent = Color(0xFF3B82F6),              // Luminous royal blue
+            onAccent = Color.White,
+            textPrimary = Color(0xFFF8FAFC),
+            textSecondary = Color(0xFF94A3B8),
+            textTertiary = Color(0xFF64748B),
+            controlTint = Color(0xFFF8FAFC),
             progressTrack = Color.White.copy(alpha = 0.18f),
-            progressActive = Color(0xFFB5CCB9),
-            playButtonContainer = Color(0xFFB5CCB9),
-            playButtonIcon = Color(0xFF1C3322),
+            progressActive = Color(0xFF3B82F6),
+            playButtonContainer = Color(0xFF3B82F6),
+            playButtonIcon = Color.White,
             isDark = true,
         )
     }

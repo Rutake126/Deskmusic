@@ -30,6 +30,7 @@ data class QueueItemSnapshot(
     val album: String = "",
     val durationMs: Long = 0L,
     val albumArtUri: String? = null,
+    val sourcePath: String? = null,
 )
 
 fun Song.toSnapshotItem(): QueueItemSnapshot {
@@ -48,5 +49,6 @@ fun Song.toSnapshotItem(): QueueItemSnapshot {
         album = album,
         durationMs = durationMs,
         albumArtUri = albumArtUri?.toString(),
+        sourcePath = sourcePath,
     )
 }

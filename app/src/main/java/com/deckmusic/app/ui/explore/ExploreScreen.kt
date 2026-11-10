@@ -11,6 +11,8 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.ui.draw.alpha
 import com.deckmusic.app.data.model.isVipSong
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.border
+import androidx.compose.ui.draw.shadow
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -54,8 +56,7 @@ import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material3.pulltorefresh.PullToRefreshContainer
-import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.rememberCoroutineScope
 import com.deckmusic.app.data.source.provider.OnlineArtist
@@ -158,17 +159,7 @@ fun ExploreScreen(
         }
     }
 
-    val pullRefreshState = rememberPullToRefreshState()
-    if (pullRefreshState.isRefreshing) {
-        LaunchedEffect(true) {
-            viewModel.refresh()
-        }
-    }
-    LaunchedEffect(state.isRefreshing) {
-        if (!state.isRefreshing) {
-            pullRefreshState.endRefresh()
-        }
-    }
+
 
     LaunchedEffect(state.errorMessage) {
         state.errorMessage?.let { msg ->
@@ -257,11 +248,12 @@ fun ExploreScreen(
         }
 
         // 内容区 (带下滑手势刷新)
-        Box(
+        PullToRefreshBox(
+            isRefreshing = state.isRefreshing,
+            onRefresh = { viewModel.refresh() },
             modifier = Modifier
                 .fillMaxWidth()
-                .weight(1f)
-                .nestedScroll(pullRefreshState.nestedScrollConnection),
+                .weight(1f),
         ) {
             if (state.hasSearched || state.isSearching) {
                 SearchResultsView(
@@ -336,12 +328,7 @@ fun ExploreScreen(
                 }
             }
 
-            if (pullRefreshState.verticalOffset > 0f || pullRefreshState.isRefreshing) {
-                PullToRefreshContainer(
-                    state = pullRefreshState,
-                    modifier = Modifier.align(Alignment.TopCenter),
-                )
-            }
+
         }
     }
 
@@ -582,14 +569,17 @@ private fun PlaylistCard(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val isDark = MaterialTheme.colorScheme.background.luminance() <= 0.5f
     Card(
         modifier = modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(16.dp))
             .clickable(onClick = onClick),
         colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+            containerColor = if (isDark) MaterialTheme.colorScheme.surfaceContainerHigh else Color.White,
         ),
+        elevation = CardDefaults.cardElevation(defaultElevation = if (isDark) 0.dp else 1.5.dp),
+        border = if (isDark) null else BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
         shape = RoundedCornerShape(16.dp),
     ) {
         Column {
@@ -1074,7 +1064,7 @@ private fun SearchResultsView(
             modifier = Modifier
                 .fillMaxWidth()
                 .weight(1f),
-            contentPadding = PaddingValues(vertical = 8.dp),
+            contentPadding = PaddingValues(top = 8.dp, bottom = 164.dp),
             verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
             itemsIndexed(displayedResults, key = { _, s -> s.id }) { index, song ->
@@ -1110,12 +1100,18 @@ private fun ExploreSearchBar(
     placeholder: String,
     modifier: Modifier = Modifier,
 ) {
+    val isDark = MaterialTheme.colorScheme.background.luminance() <= 0.5f
     Box(
         modifier = modifier
             .fillMaxWidth()
             .height(50.dp)
+            .shadow(if (isDark) 0.dp else 1.dp, RoundedCornerShape(25.dp))
             .clip(RoundedCornerShape(25.dp))
-            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
+            .background(if (isDark) MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f) else Color.White)
+            .then(
+                if (isDark) Modifier
+                else Modifier.border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f), RoundedCornerShape(25.dp))
+            )
             .padding(horizontal = 16.dp),
         contentAlignment = Alignment.CenterStart,
     ) {
@@ -1349,7 +1345,7 @@ private fun RecommendTabPage(
 ) {
     LazyColumn(
         modifier = modifier.fillMaxSize(),
-        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+        contentPadding = PaddingValues(start = 16.dp, top = 8.dp, end = 16.dp, bottom = 164.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         // 未登录提示条
@@ -1476,7 +1472,7 @@ private fun ExploreTabPage(
 ) {
     LazyColumn(
         modifier = modifier.fillMaxSize(),
-        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+        contentPadding = PaddingValues(start = 16.dp, top = 8.dp, end = 16.dp, bottom = 164.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         // 1. 排行榜板块 (左标题 + 右查看更多)
@@ -1649,7 +1645,7 @@ private fun ExploreMoreDetailView(
             ExploreMoreSection.DAILY_SONGS -> {
                 LazyColumn(
                     modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+                    contentPadding = PaddingValues(start = 16.dp, top = 8.dp, end = 16.dp, bottom = 164.dp),
                     verticalArrangement = Arrangement.spacedBy(2.dp),
                 ) {
                     itemsIndexed(state.dailySongs, key = { _, s -> "more_daily_${s.id}" }) { index, song ->
@@ -1768,7 +1764,7 @@ private fun MvSquareSectionView(
 
     LazyColumn(
         modifier = modifier.fillMaxSize(),
-        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+        contentPadding = PaddingValues(start = 16.dp, top = 8.dp, end = 16.dp, bottom = 164.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         item {
@@ -1832,14 +1828,17 @@ private fun MvCard(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val isDark = MaterialTheme.colorScheme.background.luminance() <= 0.5f
     Card(
         modifier = modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(16.dp))
             .clickable(onClick = onClick),
         colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+            containerColor = if (isDark) MaterialTheme.colorScheme.surfaceContainerHigh else Color.White,
         ),
+        elevation = CardDefaults.cardElevation(defaultElevation = if (isDark) 0.dp else 1.5.dp),
+        border = if (isDark) null else BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
         shape = RoundedCornerShape(16.dp),
     ) {
         Column {

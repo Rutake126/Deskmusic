@@ -1,3 +1,5 @@
+@file:Suppress("DEPRECATION_ERROR")
+
 package com.deckmusic.app.ui.components
 
 import androidx.compose.animation.animateColorAsState

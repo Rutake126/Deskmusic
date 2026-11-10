@@ -693,6 +693,22 @@ class PlaybackCoordinatorTest {
         advanceUntilIdle()
         assertEquals(true, coordinator.state.value.isPlaying)
     }
+
+    @Test
+    fun `test init queue intent sets queue in stopped status and does not dispatch plan to engine`() = runTest(testDispatcher) {
+        val coordinator = createCoordinator()
+
+        val songs = listOf(createSong(1), createSong(2))
+        coordinator.handleIntent(PlaybackIntent.InitQueue(songs, 0))
+        advanceUntilIdle()
+
+        assertEquals(1L, coordinator.state.value.currentSong?.id)
+        assertEquals(PlaybackStatus.Stopped, coordinator.state.value.status)
+        assertEquals(false, coordinator.state.value.isPlaying)
+        assertEquals(2, coordinator.state.value.queue.size)
+        // Ensure engine.executePlan was NEVER called!
+        coVerify(exactly = 0) { engine.executePlan(any()) }
+    }
 }
 
 

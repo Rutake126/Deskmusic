@@ -27,6 +27,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -100,6 +101,7 @@ fun <T> DeckSegmentedController(
                     .width(with(density) { selectedWidth.toDp() })
                     .padding(vertical = indicatorPadding)
                     .height(40.dp)
+                    .shadow(1.5.dp, RoundedCornerShape(50.dp))
                     .background(
                         MaterialTheme.colorScheme.inversePrimary,
                         RoundedCornerShape(50.dp)

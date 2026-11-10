@@ -1,13 +1,15 @@
 package com.deckmusic.app.ui.settings
 
 import android.app.Activity
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.ContextWrapper
 import android.content.Intent
 import android.graphics.BitmapFactory
-import android.graphics.Color.TRANSPARENT
 import android.media.audiofx.AudioEffect
 import android.net.Uri
+import android.os.Build
 import android.provider.Settings
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
@@ -15,16 +17,18 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.StringRes
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.foundation.Image
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.ui.draw.shadow
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -37,69 +41,38 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.AccountCircle
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Bolt
-import androidx.compose.material.icons.filled.Cached
-import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.ChevronLeft
 import androidx.compose.material.icons.filled.ChevronRight
-import androidx.compose.material.icons.filled.Clear
-import androidx.compose.material.icons.filled.ColorLens
-import androidx.compose.material.icons.filled.CleaningServices
-import androidx.compose.material.icons.filled.DarkMode
-import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.FolderOpen
-import androidx.compose.material.icons.filled.GraphicEq
-import androidx.compose.material.icons.filled.History
-import androidx.compose.material.icons.filled.Info
-import androidx.compose.material.icons.filled.LibraryMusic
-import androidx.compose.material.icons.filled.LightMode
-import androidx.compose.material.icons.filled.Link
-import androidx.compose.material.icons.filled.MusicNote
-import androidx.compose.material.icons.filled.Notifications
-import androidx.compose.material.icons.filled.Palette
-import androidx.compose.material.icons.filled.RadioButtonUnchecked
-import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.Schedule
-import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.Security
-import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material.icons.filled.Sync
-import androidx.compose.material.icons.filled.Timer
-import androidx.compose.material.icons.filled.Tune
-import androidx.compose.material.icons.filled.Verified
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
-import androidx.compose.material.icons.filled.DragHandle
-import androidx.compose.material.icons.filled.ManageAccounts
-import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Clear
+import androidx.compose.material.icons.outlined.Cloud
+import androidx.compose.material.icons.outlined.GraphicEq
+import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.LibraryMusic
+import androidx.compose.material.icons.outlined.Notifications
+import androidx.compose.material.icons.outlined.Palette
+import androidx.compose.material.icons.outlined.Science
+import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
-import androidx.compose.material3.OutlinedButton
-import com.deckmusic.app.data.source.provider.OnlinePlatform
-import com.deckmusic.app.data.source.provider.account.OnlineAccountManager
-import com.deckmusic.app.data.source.provider.account.ProviderAccountState
-import com.deckmusic.app.ui.login.ProviderWebLoginActivity
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import com.deckmusic.app.data.model.CustomSource
-import com.deckmusic.app.data.model.SourceChannel
-import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.RadioButtonDefaults
 import androidx.compose.material3.Slider
-import com.deckmusic.app.ui.components.DeskSwitch
-import androidx.compose.material3.SwitchDefaults
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -112,14 +85,16 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -134,14 +109,23 @@ import com.deckmusic.app.data.model.LyricProvider
 import com.deckmusic.app.data.model.LyricsApiSettings
 import com.deckmusic.app.data.model.MusicScanSettings
 import com.deckmusic.app.data.model.PlaybackSettings
+import com.deckmusic.app.data.source.provider.OnlinePlatform
+import com.deckmusic.app.data.source.provider.account.OnlineAccountManager
+import com.deckmusic.app.data.source.provider.account.ProviderAccountState
+import com.deckmusic.app.data.source.provider.account.QQMusicAuthContext
+import com.deckmusic.app.ui.components.DeskSwitch
+import com.deckmusic.app.ui.login.ProviderWebLoginActivity
 import com.deckmusic.app.ui.theme.AccentColorPreset
 import com.deckmusic.app.ui.theme.AppThemeMode
 import com.deckmusic.app.ui.theme.AppThemeSettings
 import com.deckmusic.app.ui.theme.MonetColorSource
 import com.deckmusic.app.ui.theme.NotificationBarStyle
+import com.deckmusic.app.util.AppLogCollector
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
 
 private val SettingsBackButtonVisualOffset = (-8).dp
 private val SettingsBackIconSize = 32.dp
@@ -149,7 +133,7 @@ private val SettingsCardShape = RoundedCornerShape(20.dp)
 private val SettingsIconShape = RoundedCornerShape(12.dp)
 
 /**
- * 设置界面：现代卡片分组风格架构，支持实时搜索与深浅色快速切换。
+ * 设置界面：现代卡片分组风格架构，支持实时搜索。
  */
 @Composable
 fun SettingsScreen(
@@ -169,13 +153,6 @@ fun SettingsScreen(
     musicScanSettingsViewModel: MusicScanSettingsViewModel = hiltViewModel(),
 ) {
     val lyricsApiSettings by lyricsApiSettingsViewModel.settings.collectAsStateWithLifecycle()
-    val customSources by lyricsApiSettingsViewModel.customSources.collectAsStateWithLifecycle()
-    val activeCustomSource by lyricsApiSettingsViewModel.activeCustomSource.collectAsStateWithLifecycle()
-    val isImportingSource by lyricsApiSettingsViewModel.isImporting.collectAsStateWithLifecycle()
-    val sourceStatusMap by lyricsApiSettingsViewModel.sourceStatusMap.collectAsStateWithLifecycle()
-    val isTestingSource by lyricsApiSettingsViewModel.isTestingSource.collectAsStateWithLifecycle()
-    val jsEngineStatus by lyricsApiSettingsViewModel.jsEngineStatus.collectAsStateWithLifecycle()
-    val isJsReady by lyricsApiSettingsViewModel.isJsReady.collectAsStateWithLifecycle()
     val playbackSettings by playbackSettingsViewModel.settings.collectAsStateWithLifecycle()
     val musicScanSettings by musicScanSettingsViewModel.settings.collectAsStateWithLifecycle()
     var currentPage by rememberSaveable { mutableStateOf<SettingsPage?>(null) }
@@ -197,131 +174,117 @@ fun SettingsScreen(
         onSubPageChange(currentPage != null)
     }
 
-    DisposableEffect(Unit) {
-        onDispose {
-            onSubPageChange(false)
-        }
-    }
-
-    DisposableEffect(context, view, useDarkStatusBarIcons) {
+    DisposableEffect(useDarkStatusBarIcons) {
         val window = context.findActivity()?.window
         if (window != null) {
-            window.statusBarColor = TRANSPARENT
-            WindowCompat.getInsetsController(window, view)
-                .isAppearanceLightStatusBars = useDarkStatusBarIcons
+            val controller = WindowCompat.getInsetsController(window, view)
+            controller.isAppearanceLightStatusBars = useDarkStatusBarIcons
         }
-        onDispose {
-            if (window != null) {
-                WindowCompat.getInsetsController(window, view)
-                    .isAppearanceLightStatusBars = useDarkStatusBarIcons
-            }
-        }
+        onDispose {}
     }
 
-    if (currentPage == SettingsPage.About) {
-        Box(
-            modifier = modifier
-                .fillMaxSize()
-                .background(pageBackground)
-                .padding(horizontal = 20.dp),
-        ) {
-            AboutSettingsPage(
-                onBackToSettings = { currentPage = null },
-            )
-        }
+    val currentColorScheme = MaterialTheme.colorScheme
+    val isDark = currentColorScheme.background.luminance() <= 0.5f
+    // 设置界面专属调色板：浅色模式下将所有纯黑字体统一替换为优雅深炭灰 Zinc 700 (#3F3F46)，主色调与强调色对齐底部导航栏科技蓝
+    val settingsColorScheme = if (isDark) {
+        currentColorScheme.copy(
+            primary = Color(0xFF0455E5),
+        )
     } else {
-        Column(
-            modifier = modifier
-                .fillMaxSize()
-                .background(pageBackground)
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp),
-        ) {
-            Spacer(modifier = Modifier.height(18.dp))
-            if (currentPage == null) {
-                SettingsHome(
-                    onPageSelected = {
-                        currentPage = it
-                        viewingAccountPlatform = null
-                    },
-                )
-            } else {
-                val isViewingAccount = currentPage == SettingsPage.ThirdPartyPlatforms && viewingAccountPlatform != null
-                val headerTitle = if (isViewingAccount) {
-                    viewingAccountPlatform?.displayName ?: ""
-                } else {
-                    stringResource(currentPage!!.titleRes)
-                }
-                val onHeaderBack: () -> Unit = if (isViewingAccount) {
-                    { viewingAccountPlatform = null }
-                } else {
-                    {
-                        viewingAccountPlatform = null
-                        currentPage = null
-                    }
-                }
+        currentColorScheme.copy(
+            primary = Color(0xFF0455E5),
+            onBackground = Color(0xFF3F3F46),
+            onSurface = Color(0xFF3F3F46),
+        )
+    }
 
-                SettingsSubPageHeader(
-                    title = headerTitle,
-                    onBack = onHeaderBack,
+    MaterialTheme(colorScheme = settingsColorScheme) {
+        if (currentPage == SettingsPage.About) {
+            Box(
+                modifier = modifier
+                    .fillMaxSize()
+                    .background(pageBackground)
+                    .padding(horizontal = 20.dp),
+            ) {
+                AboutSettingsPage(
+                    onBackToSettings = { currentPage = null },
                 )
-                when (currentPage) {
-                    SettingsPage.ThirdPartyPlatforms -> ThirdPartyPlatformsSettingsPage(
-                        viewingAccountPlatform = viewingAccountPlatform,
-                        onViewingAccountPlatformChange = { viewingAccountPlatform = it },
-                        onlineAccountManager = lyricsApiSettingsViewModel.onlineAccountManager,
-                        settings = lyricsApiSettings,
-                        customSources = customSources,
-                        activeCustomSource = activeCustomSource,
-                        isImporting = isImportingSource,
-                        sourceStatusMap = sourceStatusMap,
-                        isTestingSource = isTestingSource,
-                        jsEngineStatus = jsEngineStatus,
-                        isJsReady = isJsReady,
-                        onTestSource = lyricsApiSettingsViewModel::testCurrentSource,
-                        onProviderEnabledChange = lyricsApiSettingsViewModel::setProviderEnabled,
-                        onImportSource = lyricsApiSettingsViewModel::importSourceFromUrl,
-                        onSelectActiveSource = lyricsApiSettingsViewModel::setActiveCustomSource,
-                        onDeleteSource = lyricsApiSettingsViewModel::deleteCustomSource,
-                    )
-                    SettingsPage.General -> GeneralSettingsPage(
-                        settings = playbackSettings,
-                        onDuckOnTransientLossChange = playbackSettingsViewModel::setDuckOnTransientLoss,
-                    )
-                    SettingsPage.Theme -> ThemeSettingsPage(
-                        themeSettings = themeSettings,
-                        onThemeModeChange = onThemeModeChange,
-                        onAccentColorChange = onAccentColorChange,
-                        onMonetColorSourceChange = onMonetColorSourceChange,
-                        onImageSeedColorChange = onImageSeedColorChange,
-                    )
-                    SettingsPage.Personalization -> PersonalizationSettingsPage(
-                        themeSettings = themeSettings,
-                        onLockScreenEnabledChange = onLockScreenEnabledChange,
-                        onNotificationStyleChange = onNotificationStyleChange,
-                    )
-                    SettingsPage.Motion -> MotionSettingsPage(
-                        settings = playbackSettings,
-                        onGaplessPlaybackChange = playbackSettingsViewModel::setGaplessPlaybackEnabled,
-                        onFadeDurationChange = playbackSettingsViewModel::setFadeDurationSeconds,
-                    )
-                    SettingsPage.Scan -> ScanSettingsPage(
-                        settings = musicScanSettings,
-                        onAutoScanChange = musicScanSettingsViewModel::setAutoScanEnabled,
-                        onDurationFilterChange = musicScanSettingsViewModel::setDurationFilterEnabled,
-                        onSizeFilterChange = musicScanSettingsViewModel::setSizeFilterEnabled,
-                        onScanDirectoryChange = musicScanSettingsViewModel::setScanDirectory,
-                        onRescan = {
-                            musicScanSettingsViewModel.rescan {
-                                Toast.makeText(context, context.getString(R.string.settings_scan_rescan_subtitle), Toast.LENGTH_SHORT).show()
-                            }
+            }
+        } else {
+            Column(
+                modifier = modifier
+                    .fillMaxSize()
+                    .background(pageBackground)
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 20.dp),
+            ) {
+                Spacer(modifier = Modifier.height(18.dp))
+                if (currentPage == null) {
+                    SettingsHome(
+                        onPageSelected = {
+                            currentPage = it
+                            viewingAccountPlatform = null
                         },
                     )
-                    SettingsPage.About -> Unit
-                    null -> Unit
+                } else {
+                    val isViewingAccount = currentPage == SettingsPage.AccountAndSources && viewingAccountPlatform != null
+                    val headerTitle = if (isViewingAccount) {
+                        viewingAccountPlatform?.displayName ?: ""
+                    } else {
+                        stringResource(currentPage!!.titleRes)
+                    }
+                    val onHeaderBack: () -> Unit = if (isViewingAccount) {
+                        { viewingAccountPlatform = null }
+                    } else {
+                        {
+                            viewingAccountPlatform = null
+                            currentPage = null
+                        }
+                    }
+
+                    SettingsSubPageHeader(
+                        title = headerTitle,
+                        onBack = onHeaderBack,
+                    )
+
+                    when (currentPage) {
+                        SettingsPage.AccountAndSources -> ThirdPartyPlatformsSettingsPage(
+                            viewingAccountPlatform = viewingAccountPlatform,
+                            onViewingAccountPlatformChange = { viewingAccountPlatform = it },
+                            onlineAccountManager = lyricsApiSettingsViewModel.onlineAccountManager,
+                            settings = lyricsApiSettings,
+                            onProviderEnabledChange = lyricsApiSettingsViewModel::setProviderEnabled,
+                        )
+                        SettingsPage.Playback -> PlaybackManagementSettingsPage(
+                            settings = playbackSettings,
+                            playbackSettingsViewModel = playbackSettingsViewModel,
+                        )
+                        SettingsPage.MusicManagement -> MusicManagementSettingsPage(
+                            settings = musicScanSettings,
+                            musicScanSettingsViewModel = musicScanSettingsViewModel,
+                            lyricsApiSettingsViewModel = lyricsApiSettingsViewModel,
+                        )
+                        SettingsPage.Theme -> ThemeSettingsPage(
+                            themeSettings = themeSettings,
+                            onThemeModeChange = onThemeModeChange,
+                            onAccentColorChange = onAccentColorChange,
+                            onMonetColorSourceChange = onMonetColorSourceChange,
+                            onImageSeedColorChange = onImageSeedColorChange,
+                        )
+                        SettingsPage.Notification -> NotificationManagementSettingsPage(
+                            themeSettings = themeSettings,
+                            onLockScreenEnabledChange = onLockScreenEnabledChange,
+                            onNotificationStyleChange = onNotificationStyleChange,
+                        )
+                        SettingsPage.Experimental -> ExperimentalSettingsPage(
+                            onBack = { currentPage = null },
+                        )
+                        SettingsPage.About -> Unit
+                        null -> Unit
+                    }
                 }
+                Spacer(modifier = Modifier.height(168.dp))
             }
-            Spacer(modifier = Modifier.height(112.dp))
         }
     }
 }
@@ -332,9 +295,8 @@ private tailrec fun Context.findActivity(): Activity? = when (this) {
     else -> null
 }
 
-/**
- * 一级主页：大标题 + 深浅模式切换 + 搜索栏 + 3 个优雅圆角分组卡片。
- */
+// ==================== 一级界面 (主页) ====================
+
 @Composable
 private fun SettingsHome(
     onPageSelected: (SettingsPage) -> Unit,
@@ -360,166 +322,16 @@ private fun SettingsHome(
             onQueryChange = { searchQuery = it },
         )
 
-        // 内容展示区：搜索模式 vs 正常卡片分组模式
         if (searchQuery.isNotBlank()) {
             val allItems = remember(context) {
                 listOf(
-                    SearchableSettingItem(
-                        title = context.getString(R.string.settings_platforms_title),
-                        subtitle = context.getString(R.string.settings_platforms_subtitle),
-                        icon = Icons.Filled.AccountCircle,
-                        page = SettingsPage.ThirdPartyPlatforms,
-                    ),
-                    SearchableSettingItem(
-                        title = context.getString(R.string.settings_lyrics_provider_lrclib),
-                        subtitle = context.getString(R.string.settings_lyrics_provider_lrclib_subtitle),
-                        icon = Icons.Filled.MusicNote,
-                        page = SettingsPage.ThirdPartyPlatforms,
-                    ),
-                    SearchableSettingItem(
-                        title = context.getString(R.string.settings_lyrics_provider_netease_native),
-                        subtitle = context.getString(R.string.settings_lyrics_provider_netease_native_subtitle),
-                        icon = Icons.Filled.Sync,
-                        page = SettingsPage.ThirdPartyPlatforms,
-                    ),
-                    SearchableSettingItem(
-                        title = context.getString(R.string.settings_lyrics_provider_qq_native),
-                        subtitle = context.getString(R.string.settings_lyrics_provider_qq_native_subtitle),
-                        icon = Icons.Filled.LibraryMusic,
-                        page = SettingsPage.ThirdPartyPlatforms,
-                    ),
-                    SearchableSettingItem(
-                        title = "哔哩哔哩 (Bilibili 音频源)",
-                        subtitle = "支持 WBI 动态签名、视频音频流提取 (192k DASH) 与音乐榜单",
-                        icon = Icons.Filled.CheckCircle,
-                        page = SettingsPage.ThirdPartyPlatforms,
-                    ),
-                    SearchableSettingItem(
-                        title = "YouTube (ytmusic 音频源)",
-                        subtitle = "支持 InnerTube 协议跨域检索与高质量音频提取",
-                        icon = Icons.Filled.CheckCircle,
-                        page = SettingsPage.ThirdPartyPlatforms,
-                    ),
-                    SearchableSettingItem(
-                        title = "网易云音乐 (Netease 音频源)",
-                        subtitle = "支持 WeAPI 加密解析、320k 码率与双语同步歌词",
-                        icon = Icons.Filled.CheckCircle,
-                        page = SettingsPage.ThirdPartyPlatforms,
-                    ),
-                    SearchableSettingItem(
-                        title = "QQ 音乐 (QQ 音频源)",
-                        subtitle = "支持 CgiGetVkey 鉴权流与 QRC 逐字加密歌词解密",
-                        icon = Icons.Filled.CheckCircle,
-                        page = SettingsPage.ThirdPartyPlatforms,
-                    ),
-                    SearchableSettingItem(
-                        title = context.getString(R.string.settings_general_title),
-                        subtitle = context.getString(R.string.settings_general_subtitle),
-                        icon = Icons.Filled.Settings,
-                        page = SettingsPage.General,
-                    ),
-                    SearchableSettingItem(
-                        title = context.getString(R.string.settings_audio_output_title),
-                        subtitle = context.getString(R.string.settings_audio_output_subtitle),
-                        icon = Icons.Filled.GraphicEq,
-                        page = SettingsPage.General,
-                    ),
-                    SearchableSettingItem(
-                        title = context.getString(R.string.settings_system_equalizer_title),
-                        subtitle = context.getString(R.string.settings_system_equalizer_subtitle),
-                        icon = Icons.Filled.GraphicEq,
-                        page = SettingsPage.General,
-                    ),
-                    SearchableSettingItem(
-                        title = context.getString(R.string.settings_theme_title),
-                        subtitle = context.getString(R.string.settings_theme_subtitle),
-                        icon = Icons.Filled.Palette,
-                        page = SettingsPage.Theme,
-                    ),
-                    SearchableSettingItem(
-                        title = context.getString(R.string.settings_theme_mode_title),
-                        subtitle = context.getString(R.string.settings_theme_mode_subtitle),
-                        icon = Icons.Filled.Palette,
-                        page = SettingsPage.Theme,
-                    ),
-                    SearchableSettingItem(
-                        title = context.getString(R.string.settings_accent_color_title),
-                        subtitle = context.getString(R.string.settings_accent_color_subtitle),
-                        icon = Icons.Filled.ColorLens,
-                        page = SettingsPage.Theme,
-                    ),
-                    SearchableSettingItem(
-                        title = context.getString(R.string.settings_dynamic_color_title),
-                        subtitle = context.getString(R.string.settings_dynamic_color_subtitle),
-                        icon = Icons.Filled.ColorLens,
-                        page = SettingsPage.Theme,
-                    ),
-                    SearchableSettingItem(
-                        title = context.getString(R.string.settings_personalization_title),
-                        subtitle = context.getString(R.string.settings_personalization_subtitle),
-                        icon = Icons.Filled.Tune,
-                        page = SettingsPage.Personalization,
-                    ),
-                    SearchableSettingItem(
-                        title = context.getString(R.string.settings_lock_screen_title),
-                        subtitle = context.getString(R.string.settings_lock_screen_subtitle),
-                        icon = Icons.Filled.Tune,
-                        page = SettingsPage.Personalization,
-                    ),
-                    SearchableSettingItem(
-                        title = context.getString(R.string.settings_notification_style_title),
-                        subtitle = context.getString(R.string.settings_notification_style_subtitle),
-                        icon = Icons.Filled.Notifications,
-                        page = SettingsPage.Personalization,
-                    ),
-                    SearchableSettingItem(
-                        title = context.getString(R.string.settings_motion_title),
-                        subtitle = context.getString(R.string.settings_motion_subtitle),
-                        icon = Icons.Filled.GraphicEq,
-                        page = SettingsPage.Motion,
-                    ),
-                    SearchableSettingItem(
-                        title = context.getString(R.string.settings_gapless_title),
-                        subtitle = context.getString(R.string.settings_gapless_subtitle),
-                        icon = Icons.Filled.Sync,
-                        page = SettingsPage.Motion,
-                    ),
-                    SearchableSettingItem(
-                        title = context.getString(R.string.settings_crossfade_title),
-                        subtitle = context.getString(R.string.settings_crossfade_subtitle),
-                        icon = Icons.Filled.Cached,
-                        page = SettingsPage.Motion,
-                    ),
-                    SearchableSettingItem(
-                        title = context.getString(R.string.settings_scan_title),
-                        subtitle = context.getString(R.string.settings_scan_subtitle),
-                        icon = Icons.Filled.LibraryMusic,
-                        page = SettingsPage.Scan,
-                    ),
-                    SearchableSettingItem(
-                        title = context.getString(R.string.settings_scan_directories_title),
-                        subtitle = context.getString(R.string.settings_scan_directories_subtitle),
-                        icon = Icons.Filled.FolderOpen,
-                        page = SettingsPage.Scan,
-                    ),
-                    SearchableSettingItem(
-                        title = context.getString(R.string.settings_filter_duration_title),
-                        subtitle = context.getString(R.string.settings_filter_duration_subtitle),
-                        icon = Icons.Filled.Timer,
-                        page = SettingsPage.Scan,
-                    ),
-                    SearchableSettingItem(
-                        title = context.getString(R.string.settings_filter_size_title),
-                        subtitle = context.getString(R.string.settings_filter_size_subtitle),
-                        icon = Icons.Filled.CleaningServices,
-                        page = SettingsPage.Scan,
-                    ),
-                    SearchableSettingItem(
-                        title = context.getString(R.string.settings_about_title_group),
-                        subtitle = context.getString(R.string.settings_about_subtitle_group),
-                        icon = Icons.Filled.Info,
-                        page = SettingsPage.About,
-                    ),
+                    SearchableSettingItem("账户和音源", "多平台音源、登录账号与歌词服务", Icons.Outlined.Cloud, SettingsPage.AccountAndSources),
+                    SearchableSettingItem("播放管理", "系统均衡器、无缝播放与淡入淡出", Icons.Outlined.GraphicEq, SettingsPage.Playback),
+                    SearchableSettingItem("音乐管理", "自动扫描、目录配置、过滤规则与缓存清理", Icons.Outlined.LibraryMusic, SettingsPage.MusicManagement),
+                    SearchableSettingItem("主题设置", "深浅外观、色彩模式与液态玻璃", Icons.Outlined.Palette, SettingsPage.Theme),
+                    SearchableSettingItem("通知管理", "锁屏播放控制、通知栏样式与后台保活", Icons.Outlined.Notifications, SettingsPage.Notification),
+                    SearchableSettingItem("实验功能", "调试日志与诊断工具", Icons.Outlined.Science, SettingsPage.Experimental),
+                    SearchableSettingItem("关于软件", "版本信息、开源许可证与 GitHub 源码主页", Icons.Outlined.Info, SettingsPage.About),
                 )
             }
 
@@ -538,9 +350,7 @@ private fun SettingsHome(
                             icon = item.icon,
                             title = item.title,
                             subtitle = item.subtitle,
-                            onClick = {
-                                onPageSelected(item.page)
-                            },
+                            onClick = { onPageSelected(item.page) },
                         )
                         if (index != filtered.lastIndex) {
                             SettingsDivider()
@@ -548,13 +358,19 @@ private fun SettingsHome(
                     }
                 }
             } else {
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = SettingsCardShape,
-                    colors = CardDefaults.cardColors(
-                        containerColor = MaterialTheme.colorScheme.surface,
-                    ),
-                    elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
+                val colorScheme = MaterialTheme.colorScheme
+                val isDark = colorScheme.background.luminance() <= 0.5f
+                val emptyShape = SettingsCardShape
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .shadow(if (isDark) 0.dp else 1.dp, emptyShape)
+                        .clip(emptyShape)
+                        .background(if (isDark) colorScheme.surfaceContainer else Color.White)
+                        .then(
+                            if (isDark) Modifier
+                            else Modifier.border(1.dp, colorScheme.outlineVariant.copy(alpha = 0.5f), emptyShape)
+                        ),
                 ) {
                     Column(
                         modifier = Modifier
@@ -563,7 +379,7 @@ private fun SettingsHome(
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
                         Icon(
-                            imageVector = Icons.Filled.Search,
+                            imageVector = Icons.Outlined.Search,
                             contentDescription = null,
                             tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
                             modifier = Modifier.size(36.dp),
@@ -579,82 +395,82 @@ private fun SettingsHome(
                 }
             }
         } else {
-            // 第一组卡片：第三方平台登录、通用
+            // 第一组：账户和音源、播放管理、音乐管理
             SettingsSection {
                 MenuEntryRow(
-                    icon = Icons.Filled.AccountCircle,
-                    titleRes = R.string.settings_platforms_title,
-                    subtitleRes = R.string.settings_platforms_subtitle,
-                    onClick = { onPageSelected(SettingsPage.ThirdPartyPlatforms) },
+                    icon = Icons.Outlined.Cloud,
+                    title = "账户和音源",
+                    onClick = { onPageSelected(SettingsPage.AccountAndSources) },
                 )
                 SettingsDivider()
                 MenuEntryRow(
-                    icon = Icons.Filled.Settings,
-                    titleRes = R.string.settings_general_title,
-                    subtitleRes = R.string.settings_general_subtitle,
-                    onClick = { onPageSelected(SettingsPage.General) },
+                    icon = Icons.Outlined.GraphicEq,
+                    title = "播放管理",
+                    onClick = { onPageSelected(SettingsPage.Playback) },
+                )
+                SettingsDivider()
+                MenuEntryRow(
+                    icon = Icons.Outlined.LibraryMusic,
+                    title = "音乐管理",
+                    onClick = { onPageSelected(SettingsPage.MusicManagement) },
                 )
             }
 
-            // 第二组卡片：主题设置、个性化、动效设置
+            // 第二组：主题设置、通知管理、实验功能
             SettingsSection {
                 MenuEntryRow(
-                    icon = Icons.Filled.Palette,
-                    titleRes = R.string.settings_theme_title,
-                    subtitleRes = R.string.settings_theme_subtitle,
+                    icon = Icons.Outlined.Palette,
+                    title = "主题设置",
                     onClick = { onPageSelected(SettingsPage.Theme) },
                 )
                 SettingsDivider()
                 MenuEntryRow(
-                    icon = Icons.Filled.Tune,
-                    titleRes = R.string.settings_personalization_title,
-                    subtitleRes = R.string.settings_personalization_subtitle,
-                    onClick = { onPageSelected(SettingsPage.Personalization) },
+                    icon = Icons.Outlined.Notifications,
+                    title = "通知管理",
+                    onClick = { onPageSelected(SettingsPage.Notification) },
                 )
                 SettingsDivider()
                 MenuEntryRow(
-                    icon = Icons.Filled.GraphicEq,
-                    titleRes = R.string.settings_motion_title,
-                    subtitleRes = R.string.settings_motion_subtitle,
-                    onClick = { onPageSelected(SettingsPage.Motion) },
+                    icon = Icons.Outlined.Science,
+                    title = "实验功能",
+                    onClick = { onPageSelected(SettingsPage.Experimental) },
                 )
             }
 
-            // 第三组卡片：歌曲扫描、关于与支持
+            // 第三组：关于软件
             SettingsSection {
                 MenuEntryRow(
-                    icon = Icons.Filled.LibraryMusic,
-                    titleRes = R.string.settings_scan_title,
-                    subtitleRes = R.string.settings_scan_subtitle,
-                    onClick = { onPageSelected(SettingsPage.Scan) },
-                )
-                SettingsDivider()
-                MenuEntryRow(
-                    icon = Icons.Filled.Info,
-                    titleRes = R.string.settings_about_title_group,
-                    subtitleRes = R.string.settings_about_subtitle_group,
+                    icon = Icons.Outlined.Info,
+                    title = "关于软件",
                     onClick = { onPageSelected(SettingsPage.About) },
                 )
             }
+
+            // 预留底部浮动底栏与 MiniPlayer 清除高度，确保内容可穿透滑动到底栏后景且不遮挡操作
+            Spacer(modifier = Modifier.height(140.dp))
         }
     }
 }
 
-/**
- * 现代圆角胶囊搜索栏
- */
 @Composable
 private fun SettingsSearchBar(
     query: String,
     onQueryChange: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val colorScheme = MaterialTheme.colorScheme
+    val isDark = colorScheme.background.luminance() <= 0.5f
     Box(
         modifier = modifier
             .fillMaxWidth()
             .height(50.dp)
+            .shadow(if (isDark) 0.dp else 1.dp, RoundedCornerShape(25.dp))
             .clip(RoundedCornerShape(25.dp))
-            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
+            .background(if (isDark) colorScheme.surfaceVariant.copy(alpha = 0.5f) else Color.White)
+            .then(
+                if (isDark) Modifier
+                else Modifier.border(1.dp, colorScheme.outlineVariant.copy(alpha = 0.5f), RoundedCornerShape(25.dp))
+            )
             .padding(horizontal = 16.dp),
         contentAlignment = Alignment.CenterStart,
     ) {
@@ -663,7 +479,7 @@ private fun SettingsSearchBar(
             modifier = Modifier.fillMaxWidth(),
         ) {
             Icon(
-                imageVector = Icons.Filled.Search,
+                imageVector = Icons.Outlined.Search,
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
                 modifier = Modifier.size(20.dp),
@@ -718,17 +534,6 @@ private data class SearchableSettingItem(
 
 @Composable
 private fun SettingsSubPageHeader(
-    page: SettingsPage,
-    onBack: () -> Unit,
-) {
-    SettingsSubPageHeader(
-        title = stringResource(page.titleRes),
-        onBack = onBack,
-    )
-}
-
-@Composable
-private fun SettingsSubPageHeader(
     title: String,
     onBack: () -> Unit,
 ) {
@@ -771,62 +576,27 @@ private fun SettingsBackButton(
 @Composable
 private fun SettingsSection(
     modifier: Modifier = Modifier,
-    @StringRes titleRes: Int? = null,
-    title: String? = null,
-    action: (@Composable () -> Unit)? = null,
-    cardVisible: Boolean = true,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    Column(
-        modifier = modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+    val colorScheme = MaterialTheme.colorScheme
+    val isDark = colorScheme.background.luminance() <= 0.5f
+    val shape = SettingsCardShape
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .shadow(if (isDark) 0.dp else 1.dp, shape)
+            .clip(shape)
+            .background(if (isDark) colorScheme.surfaceContainer else Color.White)
+            .then(
+                if (isDark) Modifier
+                else Modifier.border(1.dp, colorScheme.outlineVariant.copy(alpha = 0.5f), shape)
+            )
+            .padding(vertical = 4.dp),
     ) {
-        val text = when {
-            titleRes != null -> stringResource(titleRes)
-            title != null -> title
-            else -> null
-        }
-        if (text != null || action != null) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                if (text != null) {
-                    Text(
-                        text = text,
-                        style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                } else {
-                    Spacer(modifier = Modifier.width(1.dp))
-                }
-                if (action != null) {
-                    action()
-                }
-            }
-        }
-        AnimatedVisibility(visible = cardVisible) {
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                shape = SettingsCardShape,
-                colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.surfaceContainer,
-                ),
-                elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
-            ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = 4.dp),
-                ) {
-                    content()
-                }
-            }
-        }
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            content = content,
+        )
     }
 }
 
@@ -835,7 +605,7 @@ private fun SettingsDivider(modifier: Modifier = Modifier) {
     Spacer(
         modifier = modifier
             .fillMaxWidth()
-            .padding(start = 66.dp, end = 16.dp)
+            .padding(start = 54.dp, end = 16.dp)
             .height(1.dp)
             .background(MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)),
     )
@@ -844,246 +614,252 @@ private fun SettingsDivider(modifier: Modifier = Modifier) {
 @Composable
 private fun MenuEntryRow(
     icon: ImageVector,
-    @StringRes titleRes: Int? = null,
-    @StringRes subtitleRes: Int? = null,
-    title: String? = null,
-    subtitle: String? = null,
+    title: String,
     onClick: () -> Unit,
+    subtitle: String = "",
 ) {
-    val displayTitle = title ?: titleRes?.let { stringResource(it) }.orEmpty()
-    val displaySubtitle = subtitle ?: subtitleRes?.let { stringResource(it) }.orEmpty()
-
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(14.dp))
             .clickable(onClick = onClick)
-            .padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 14.dp),
+            .padding(horizontal = 16.dp, vertical = 16.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        Box(
-            modifier = Modifier
-                .size(38.dp)
-                .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.12f), SettingsIconShape),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(22.dp),
-            )
-        }
-        Column(
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.size(24.dp),
+        )
+        Text(
+            text = title,
+            style = MaterialTheme.typography.titleMedium,
+            color = MaterialTheme.colorScheme.onBackground,
+            fontWeight = FontWeight.Medium,
             modifier = Modifier.weight(1f),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Icon(
+            imageVector = Icons.Filled.ChevronRight,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.45f),
+            modifier = Modifier.size(20.dp),
+        )
+    }
+}
+
+// ==================== 卡片胶囊风格核心组件 (Card-Pill Primitives) ====================
+
+@Composable
+private fun SettingsCard(
+    modifier: Modifier = Modifier,
+    onClick: (() -> Unit)? = null,
+    enabled: Boolean = true,
+    shape: Shape = RoundedCornerShape(18.dp),
+    content: @Composable RowScope.() -> Unit,
+) {
+    val colorScheme = MaterialTheme.colorScheme
+    val isDark = colorScheme.background.luminance() <= 0.5f
+    val cardColor = if (isDark) colorScheme.surfaceContainer else Color.White
+
+    val clickModifier = if (onClick != null) {
+        Modifier
+            .clip(shape)
+            .clickable(enabled = enabled, onClick = onClick)
+    } else {
+        Modifier.clip(shape)
+    }
+
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .shadow(if (isDark) 0.dp else 1.dp, shape)
+            .clip(shape)
+            .background(cardColor)
+            .then(
+                if (isDark) Modifier
+                else Modifier.border(1.dp, colorScheme.outlineVariant.copy(alpha = 0.5f), shape)
+            )
+            .then(clickModifier)
+            .padding(horizontal = 18.dp, vertical = 14.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            content = content,
+        )
+    }
+}
+
+@Composable
+private fun SettingsGroupTitle(
+    title: String,
+    modifier: Modifier = Modifier,
+) {
+    Text(
+        text = title,
+        style = MaterialTheme.typography.labelLarge.copy(fontSize = 14.sp, fontWeight = FontWeight.Medium),
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = modifier.padding(start = 4.dp, top = 20.dp, bottom = 8.dp),
+    )
+}
+
+@Composable
+private fun SettingsRadioCard(
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    title: String? = null,
+    @StringRes titleRes: Int? = null,
+    subtitle: String? = null,
+    @StringRes subtitleRes: Int? = null,
+) {
+    val displayTitle = title ?: titleRes?.let { stringResource(it) }.orEmpty()
+    val displaySubtitle = subtitle ?: subtitleRes?.let { stringResource(it) }
+
+    SettingsCard(modifier = modifier, onClick = onClick) {
+        RadioButton(
+            selected = selected,
+            onClick = null,
+            colors = RadioButtonDefaults.colors(
+                selectedColor = MaterialTheme.colorScheme.primary,
+                unselectedColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
+            ),
+            modifier = Modifier.padding(end = 12.dp),
+        )
+        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(
+                text = displayTitle,
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+            if (!displaySubtitle.isNullOrBlank()) {
+                Text(
+                    text = displaySubtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SettingsSwitchCard(
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+    modifier: Modifier = Modifier,
+    title: String? = null,
+    @StringRes titleRes: Int? = null,
+    subtitle: String? = null,
+    @StringRes subtitleRes: Int? = null,
+    enabled: Boolean = true,
+) {
+    val displayTitle = title ?: titleRes?.let { stringResource(it) }.orEmpty()
+    val displaySubtitle = subtitle ?: subtitleRes?.let { stringResource(it) }
+
+    SettingsCard(
+        modifier = modifier,
+        onClick = if (enabled) { { onCheckedChange(!checked) } } else null,
+        enabled = enabled,
+    ) {
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .padding(end = 12.dp),
             verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
             Text(
                 text = displayTitle,
                 style = MaterialTheme.typography.titleMedium,
-                color = MaterialTheme.colorScheme.onBackground,
                 fontWeight = FontWeight.SemiBold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
+                color = if (enabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f),
             )
-            if (displaySubtitle.isNotEmpty()) {
+            if (!displaySubtitle.isNullOrBlank()) {
                 Text(
                     text = displaySubtitle,
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
+                    color = if (enabled) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.38f),
                 )
             }
         }
-        Icon(
-            imageVector = Icons.Filled.ChevronRight,
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.62f),
-            modifier = Modifier.size(20.dp),
+        DeskSwitch(
+            checked = checked,
+            onCheckedChange = onCheckedChange,
+            enabled = enabled,
         )
     }
 }
 
 @Composable
-private fun SettingRow(
-    icon: ImageVector,
-    @StringRes titleRes: Int? = null,
-    @StringRes subtitleRes: Int? = null,
-    title: String? = null,
-    subtitle: String? = null,
+private fun SettingsActionCard(
     modifier: Modifier = Modifier,
-    trailing: @Composable () -> Unit = {},
+    title: String? = null,
+    @StringRes titleRes: Int? = null,
+    subtitle: String? = null,
+    @StringRes subtitleRes: Int? = null,
+    value: String? = null,
+    showArrow: Boolean = false,
+    enabled: Boolean = true,
+    onClick: (() -> Unit)? = null,
 ) {
     val displayTitle = title ?: titleRes?.let { stringResource(it) }.orEmpty()
-    val displaySubtitle = subtitle ?: subtitleRes?.let { stringResource(it) }.orEmpty()
+    val displaySubtitle = subtitle ?: subtitleRes?.let { stringResource(it) }
 
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(14.dp),
+    SettingsCard(
+        modifier = modifier,
+        onClick = if (enabled) onClick else null,
+        enabled = enabled,
     ) {
-        Box(
-            modifier = Modifier
-                .size(36.dp)
-                .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.12f), SettingsIconShape),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(20.dp),
-            )
-        }
         Column(
-            modifier = Modifier.weight(1f),
+            modifier = Modifier
+                .weight(1f)
+                .padding(end = 12.dp),
             verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
             Text(
                 text = displayTitle,
-                style = MaterialTheme.typography.titleSmall,
-                color = MaterialTheme.colorScheme.onBackground,
+                style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.SemiBold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
+                color = if (enabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f),
             )
-            if (displaySubtitle.isNotBlank()) {
+            if (!displaySubtitle.isNullOrBlank()) {
                 Text(
                     text = displaySubtitle,
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
+                    color = if (enabled) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.38f),
                 )
             }
         }
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            trailing()
-        }
-    }
-}
-
-@Composable
-private fun SettingSwitchRow(
-    icon: ImageVector,
-    @StringRes titleRes: Int? = null,
-    @StringRes subtitleRes: Int? = null,
-    title: String? = null,
-    subtitle: String? = null,
-    checked: Boolean,
-    onCheckedChange: (Boolean) -> Unit,
-) {
-    SettingRow(
-        icon = icon,
-        titleRes = titleRes,
-        subtitleRes = subtitleRes,
-        title = title,
-        subtitle = subtitle,
-        modifier = Modifier.clickable { onCheckedChange(!checked) },
-    ) {
-        DeskSwitch(
-            checked = checked,
-            onCheckedChange = onCheckedChange,
-            colors = SwitchDefaults.colors(
-                checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
-                checkedTrackColor = MaterialTheme.colorScheme.primary,
-                uncheckedThumbColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                uncheckedTrackColor = MaterialTheme.colorScheme.surfaceVariant,
-                uncheckedBorderColor = MaterialTheme.colorScheme.outline,
-            ),
-        )
-    }
-}
-
-@Composable
-private fun SettingValueRow(
-    icon: ImageVector,
-    @StringRes titleRes: Int? = null,
-    @StringRes subtitleRes: Int? = null,
-    title: String? = null,
-    subtitle: String? = null,
-    value: String? = null,
-    onClick: () -> Unit = {},
-) {
-    SettingRow(
-        icon = icon,
-        titleRes = titleRes,
-        subtitleRes = subtitleRes,
-        title = title,
-        subtitle = subtitle,
-        modifier = Modifier.clickable(onClick = onClick),
-    ) {
-        if (value != null) {
+        if (!value.isNullOrBlank()) {
             Text(
                 text = value,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.primary,
-                fontWeight = FontWeight.Medium,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Spacer(modifier = Modifier.width(2.dp))
-        }
-        Icon(
-            imageVector = Icons.Filled.ChevronRight,
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.62f),
-            modifier = Modifier.size(20.dp),
-        )
-    }
-}
-
-@Composable
-private fun RadioOptionRow(
-    selected: Boolean,
-    @StringRes titleRes: Int,
-    @StringRes subtitleRes: Int,
-    onClick: () -> Unit,
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onClick)
-            .padding(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(14.dp),
-    ) {
-        RadioButton(
-            selected = selected,
-            onClick = onClick,
-            colors = RadioButtonDefaults.colors(
-                selectedColor = MaterialTheme.colorScheme.primary,
-                unselectedColor = MaterialTheme.colorScheme.onSurfaceVariant,
-            ),
-        )
-        Column(
-            modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(2.dp),
-        ) {
-            Text(
-                text = stringResource(titleRes),
-                style = MaterialTheme.typography.titleSmall,
-                color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onBackground,
-                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-            )
-            Text(
-                text = stringResource(subtitleRes),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
+        if (showArrow) {
+            if (!value.isNullOrBlank()) {
+                Spacer(modifier = Modifier.width(6.dp))
+            }
+            Icon(
+                imageVector = Icons.Filled.ChevronRight,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
+                modifier = Modifier.size(18.dp),
+            )
+        }
     }
 }
 
+// ==================== 二级子页面 ====================
+
 /**
- * 二级菜单 1：第三方源
+ * 1. 账户和音源二级页面 (Card-Pill 风格)
  */
 @Composable
 private fun ThirdPartyPlatformsSettingsPage(
@@ -1091,24 +867,10 @@ private fun ThirdPartyPlatformsSettingsPage(
     onViewingAccountPlatformChange: (OnlinePlatform?) -> Unit,
     onlineAccountManager: OnlineAccountManager,
     settings: LyricsApiSettings,
-    customSources: List<CustomSource>,
-    activeCustomSource: CustomSource?,
-    isImporting: Boolean,
-    sourceStatusMap: Map<String, com.deckmusic.app.data.source.ChannelTestResult>,
-    isTestingSource: Boolean,
-    jsEngineStatus: String,
-    isJsReady: Boolean,
-    onTestSource: () -> Unit,
     onProviderEnabledChange: (LyricProvider, Boolean) -> Unit,
-    onImportSource: (String, (Boolean, String) -> Unit) -> Unit,
-    onSelectActiveSource: (String) -> Unit,
-    onDeleteSource: (String) -> Unit,
 ) {
-    val accountsState by onlineAccountManager.accountsState.collectAsStateWithLifecycle()
-    var configuringScopesPlatform by rememberSaveable { mutableStateOf<OnlinePlatform?>(null) }
+    val accountsMap by onlineAccountManager.accountsState.collectAsStateWithLifecycle()
     var showBackupRestoreDialog by rememberSaveable { mutableStateOf(false) }
-    var showEditUrlDialog by rememberSaveable { mutableStateOf(false) }
-    var showManageDialog by rememberSaveable { mutableStateOf(false) }
     val context = LocalContext.current
 
     val webLoginLauncher = rememberLauncherForActivityResult(
@@ -1131,1012 +893,277 @@ private fun ThirdPartyPlatformsSettingsPage(
         }
     }
 
-    // 账号详情二级页面（对应截图 1）
-    if (viewingAccountPlatform != null) {
-        val platform = viewingAccountPlatform
-        val acc = accountsState[platform] ?: ProviderAccountState(platform, isEnabled = false, isLoggedIn = false)
-        ProviderAccountDetailPage(
-            platform = platform,
-            accountState = acc,
-            onlineAccountManager = onlineAccountManager,
-            onStartWebLogin = {
-                webLoginLauncher.launch(ProviderWebLoginActivity.createIntent(context, platform))
-            },
-        )
-        return
-    }
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        SettingsGroupTitle("音源", modifier = Modifier.padding(top = 0.dp))
 
-    // 显示范围弹窗（对应截图 2）
-    if (configuringScopesPlatform != null) {
-        val platform = configuringScopesPlatform!!
-        val acc = accountsState[platform] ?: ProviderAccountState(platform, isEnabled = false, isLoggedIn = false)
-        ProviderScopeConfigDialog(
-            platform = platform,
-            accountState = acc,
-            onlineAccountManager = onlineAccountManager,
-            onDismiss = { configuringScopesPlatform = null },
-        )
-    }
-
-    // 凭证备份与恢复弹窗
-    if (showBackupRestoreDialog) {
-        ProviderBackupRestoreDialog(
-            accountsState = accountsState,
-            onlineAccountManager = onlineAccountManager,
-            onDismiss = { showBackupRestoreDialog = false },
-        )
-    }
-
-    // 主页面内容（对应截图 3）
-    Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        // 第一组：音源（网易云音乐、QQ 音乐、哔哩哔哩、YouTube Music）
-        SettingsSection(title = "音源") {
-            val providers = listOf(
-                OnlinePlatform.NETEASE,
-                OnlinePlatform.QQ,
-                OnlinePlatform.BILIBILI,
-                OnlinePlatform.YOUTUBE,
-            )
-
-            providers.forEachIndexed { index, platform ->
-                val acc = accountsState[platform] ?: ProviderAccountState(platform, isEnabled = false, isLoggedIn = false)
-                val statusText = buildString {
-                    if (acc.isLoggedIn) {
-                        append("已登录 · ")
-                    }
-                    if (acc.isEnabled) {
-                        append("已启用 · ")
-                        val scopeLabels = mutableListOf<String>()
-                        if (acc.scopes.contains("search")) scopeLabels.add("搜索")
-                        if (acc.scopes.contains("recommend")) scopeLabels.add("推荐")
-                        if (acc.scopes.contains("explore")) scopeLabels.add("探索")
-                        append(scopeLabels.joinToString("、").ifEmpty { "未选择范围" })
-                    } else {
-                        append("未启用 · 未显示")
-                    }
+        OnlinePlatform.values().forEach { platform ->
+            val account = accountsMap[platform]
+            val isLoggedIn = account?.isLoggedIn == true
+            val isEnabled = account?.isEnabled == true
+            val subtitleText = when {
+                !isLoggedIn -> "未登录"
+                platform == OnlinePlatform.QQ -> {
+                    val uin = account?.cookiesJson?.let { json ->
+                        runCatching {
+                            QQMusicAuthContext.buildFromCookies(json, guid = "", isExplicitlyLoggedIn = true).uin
+                        }.getOrNull()
+                    } ?: account?.userName?.let { name ->
+                        Regex("\\d{5,12}").find(name)?.value
+                    } ?: account?.userName ?: "未登录"
+                    uin
                 }
-
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .weight(1f)
-                            .padding(end = 8.dp),
-                        verticalArrangement = Arrangement.spacedBy(2.dp),
-                    ) {
-                        Text(
-                            text = platform.displayName,
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        Text(
-                            text = statusText,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    ) {
-                        IconButton(onClick = { configuringScopesPlatform = platform }) {
-                            Icon(
-                                imageVector = Icons.Filled.Settings,
-                                contentDescription = "配置${platform.displayName}显示范围",
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(20.dp),
-                            )
-                        }
-
-                        IconButton(onClick = { onViewingAccountPlatformChange(platform) }) {
-                            Icon(
-                                imageVector = Icons.Filled.ManageAccounts,
-                                contentDescription = "管理${platform.displayName}账号",
-                                tint = if (acc.isLoggedIn) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(20.dp),
-                            )
-                        }
-
-                        DeskSwitch(
-                            checked = acc.isEnabled,
-                            onCheckedChange = { onlineAccountManager.setPlatformEnabled(platform, it) },
-                            colors = SwitchDefaults.colors(
-                                checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
-                                checkedTrackColor = MaterialTheme.colorScheme.primary,
-                                uncheckedThumbColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                                uncheckedTrackColor = MaterialTheme.colorScheme.surfaceVariant,
-                                uncheckedBorderColor = MaterialTheme.colorScheme.outline,
-                            ),
-                        )
-                    }
-                }
-
-                if (index < providers.lastIndex) {
-                    SettingsDivider()
-                }
+                else -> account?.userName ?: "已登录"
             }
-        }
 
-        // 第二组：登录凭证
-        SettingsSection(title = "登录凭证") {
-            MenuEntryRow(
-                icon = Icons.Filled.ManageAccounts,
-                title = "备份与恢复",
-                subtitle = "导出或导入各平台官方账号凭证",
-                onClick = { showBackupRestoreDialog = true },
-            )
-        }
-
-        // 说明提示
-        Card(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(16.dp),
-            colors = CardDefaults.cardColors(
-                containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
-            ),
-        ) {
-            Column(
-                modifier = Modifier.padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                Text(
-                    text = "说明",
-                    style = MaterialTheme.typography.labelLarge,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onSurface,
-                )
-                Text(
-                    text = "配置按钮单独管理搜索、推荐和探索显示范围；账号按钮用于登录与授权。",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    lineHeight = 20.sp,
-                )
-            }
-        }
-
-        // 在线歌词源
-        SettingsSection(titleRes = R.string.settings_lyrics_api_group_title) {
-            SettingSwitchRow(
-                icon = Icons.Filled.MusicNote,
-                titleRes = R.string.settings_lyrics_provider_lrclib,
-                subtitleRes = R.string.settings_lyrics_provider_lrclib_subtitle,
-                checked = settings.lrclibEnabled,
-                onCheckedChange = { onProviderEnabledChange(LyricProvider.LRCLIB, it) },
-            )
-            SettingsDivider()
-            SettingSwitchRow(
-                icon = Icons.Filled.Sync,
-                titleRes = R.string.settings_lyrics_provider_netease_native,
-                subtitleRes = R.string.settings_lyrics_provider_netease_native_subtitle,
-                checked = settings.neteaseNativeEnabled,
-                onCheckedChange = { onProviderEnabledChange(LyricProvider.NETEASE_NATIVE, it) },
-            )
-            SettingsDivider()
-            SettingSwitchRow(
-                icon = Icons.Filled.LibraryMusic,
-                titleRes = R.string.settings_lyrics_provider_qq_native,
-                subtitleRes = R.string.settings_lyrics_provider_qq_native_subtitle,
-                checked = settings.qqNativeEnabled,
-                onCheckedChange = { onProviderEnabledChange(LyricProvider.QQ_NATIVE, it) },
-            )
-        }
-
-        // 自定义在线音源 (JS)
-        SettingsSection(titleRes = R.string.settings_custom_source_section_title) {
-            SettingValueRow(
-                icon = if (isJsReady) Icons.Filled.Verified else Icons.Filled.Bolt,
-                title = "JavaScript 虚拟机执行引擎",
-                subtitle = if (isJsReady) "状态：已就绪 (支持动态签名与解密解析)" else "状态：$jsEngineStatus",
-                value = if (isJsReady) "运行中" else "准备中",
-                onClick = {},
-            )
-            SettingsDivider()
-            SettingValueRow(
-                icon = Icons.Filled.Link,
-                titleRes = R.string.settings_custom_source_url_title,
-                subtitleRes = R.string.settings_custom_source_dialog_title,
-                value = "已配置",
-                onClick = { showEditUrlDialog = true },
-            )
-            SettingsDivider()
-            SettingValueRow(
-                icon = Icons.Filled.FolderOpen,
-                title = "音源管理",
-                subtitle = "当前选中：${activeCustomSource?.name ?: "默认音源"}${activeCustomSource?.version?.let { " v$it" }.orEmpty()}",
-                value = "${customSources.size} 个音源",
-                onClick = { showManageDialog = true },
-            )
-            SettingsDivider()
-            SettingValueRow(
-                icon = Icons.Filled.Refresh,
-                title = "一键测试音源连通性",
-                subtitle = if (isTestingSource) "正在并发探测各大音源节点..." else "点击向 5 大渠道发送测试请求",
-                value = if (isTestingSource) "测试中..." else "立即测试",
-                onClick = onTestSource,
-            )
-        }
-
-        // 已加载音源渠道列表（固定 5 大渠道）
-        SettingsSection(titleRes = R.string.settings_custom_source_list_title) {
-            val kwStatus = sourceStatusMap["kw"]?.statusText ?: stringResource(R.string.settings_source_kw_subtitle)
-            val wyStatus = sourceStatusMap["wy"]?.statusText ?: stringResource(R.string.settings_source_wy_subtitle)
-            val txStatus = sourceStatusMap["tx"]?.statusText ?: stringResource(R.string.settings_source_tx_subtitle)
-            val kgStatus = sourceStatusMap["kg"]?.statusText ?: stringResource(R.string.settings_source_kg_subtitle)
-            val mgStatus = sourceStatusMap["mg"]?.statusText ?: stringResource(R.string.settings_source_mg_subtitle)
-
-            MenuEntryRow(
-                icon = Icons.Filled.MusicNote,
-                title = stringResource(R.string.settings_source_kw_title),
-                subtitle = kwStatus,
-                onClick = {},
-            )
-            SettingsDivider()
-            MenuEntryRow(
-                icon = Icons.Filled.MusicNote,
-                title = stringResource(R.string.settings_source_wy_title),
-                subtitle = wyStatus,
-                onClick = {},
-            )
-            SettingsDivider()
-            MenuEntryRow(
-                icon = Icons.Filled.MusicNote,
-                title = stringResource(R.string.settings_source_tx_title),
-                subtitle = txStatus,
-                onClick = {},
-            )
-            SettingsDivider()
-            MenuEntryRow(
-                icon = Icons.Filled.MusicNote,
-                title = stringResource(R.string.settings_source_kg_title),
-                subtitle = kgStatus,
-                onClick = {},
-            )
-            SettingsDivider()
-            MenuEntryRow(
-                icon = Icons.Filled.MusicNote,
-                title = stringResource(R.string.settings_source_mg_title),
-                subtitle = mgStatus,
-                onClick = {},
-            )
-        }
-    }
-
-    if (showEditUrlDialog) {
-        CustomSourceUrlDialog(
-            initialUrl = activeCustomSource?.url.orEmpty(),
-            isImporting = isImporting,
-            onDismiss = { showEditUrlDialog = false },
-            onConfirm = { url ->
-                onImportSource(url) { _, msg ->
-                    Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
-                }
-                showEditUrlDialog = false
-            },
-        )
-    }
-
-    if (showManageDialog) {
-        CustomSourceManagerDialog(
-            customSources = customSources,
-            activeCustomSource = activeCustomSource,
-            onDismiss = { showManageDialog = false },
-            onSelectActive = onSelectActiveSource,
-            onDeleteSource = onDeleteSource,
-        )
-    }
-}
-
-/**
- * 音源账号详情页（对应截图 1）
- */
-@Composable
-private fun ProviderAccountDetailPage(
-    platform: OnlinePlatform,
-    accountState: ProviderAccountState,
-    onlineAccountManager: OnlineAccountManager,
-    onStartWebLogin: () -> Unit,
-) {
-    val context = LocalContext.current
-    var showManualInputDialog by rememberSaveable { mutableStateOf(false) }
-
-    Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        // 账号状态
-        SettingsSection(title = "账号状态") {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(16.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(14.dp),
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(44.dp)
-                        .clip(CircleShape)
-                        .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        imageVector = Icons.Filled.ManageAccounts,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(26.dp),
-                    )
-                }
-
+            SettingsCard {
                 Column(
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(end = 8.dp),
                     verticalArrangement = Arrangement.spacedBy(2.dp),
                 ) {
                     Text(
-                        text = if (accountState.isLoggedIn) "已登录" else "未登录",
+                        text = platform.displayName,
                         style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
+                        fontWeight = FontWeight.SemiBold,
                         color = MaterialTheme.colorScheme.onSurface,
                     )
                     Text(
-                        text = accountState.userName ?: platform.displayName,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        text = subtitleText,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (isLoggedIn) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    if (isLoggedIn) {
+                        OutlinedButton(
+                            onClick = { onlineAccountManager.logout(platform) },
+                            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                            modifier = Modifier.height(32.dp),
+                        ) {
+                            Text(text = "退出", fontSize = 12.sp)
+                        }
+                    } else {
+                        OutlinedButton(
+                            onClick = {
+                                val intent = Intent(context, ProviderWebLoginActivity::class.java).apply {
+                                    putExtra(ProviderWebLoginActivity.EXTRA_PLATFORM, platform.name)
+                                }
+                                webLoginLauncher.launch(intent)
+                            },
+                            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                            modifier = Modifier.height(32.dp),
+                        ) {
+                            Text(text = "登录", fontSize = 12.sp)
+                        }
+                    }
+
+                    DeskSwitch(
+                        checked = isEnabled,
+                        onCheckedChange = { onlineAccountManager.setPlatformEnabled(platform, it) },
                     )
                 }
             }
-
-            SettingsDivider()
-
-            Box(modifier = Modifier.fillMaxWidth().padding(16.dp)) {
-                if (accountState.isLoggedIn) {
-                    Button(
-                        onClick = {
-                            onlineAccountManager.logout(platform)
-                            Toast.makeText(context, "已退出 ${platform.displayName}", Toast.LENGTH_SHORT).show()
-                        },
-                        modifier = Modifier.fillMaxWidth().height(48.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = MaterialTheme.colorScheme.surfaceVariant,
-                            contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                        ),
-                        shape = RoundedCornerShape(24.dp),
-                    ) {
-                        Text("退出登录", fontWeight = FontWeight.SemiBold)
-                    }
-                } else {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        Button(
-                            onClick = onStartWebLogin,
-                            modifier = Modifier.weight(1f).height(48.dp),
-                            shape = RoundedCornerShape(24.dp),
-                        ) {
-                            Text("网页登录", fontWeight = FontWeight.SemiBold)
-                        }
-                        OutlinedButton(
-                            onClick = { showManualInputDialog = true },
-                            modifier = Modifier.weight(1f).height(48.dp),
-                            shape = RoundedCornerShape(24.dp),
-                        ) {
-                            Text("输入凭证", fontWeight = FontWeight.SemiBold)
-                        }
-                    }
-                }
-            }
         }
 
-        // 登录凭证
-        SettingsSection(title = "登录凭证") {
-            MenuEntryRow(
-                icon = Icons.Filled.Download,
-                title = "导出登录凭证",
-                subtitle = "导出当前账号授权凭证为 JSON",
-                onClick = {
-                    val cred = onlineAccountManager.exportCredentials(platform)
-                    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
-                    clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Credentials", cred))
-                    Toast.makeText(context, "已复制登录凭证至剪贴板", Toast.LENGTH_SHORT).show()
-                },
-            )
-            SettingsDivider()
-            MenuEntryRow(
-                icon = Icons.Filled.Sync,
-                title = "导入登录凭证",
-                subtitle = "粘贴已有凭证 JSON 恢复授权",
-                onClick = { showManualInputDialog = true },
-            )
-        }
+        SettingsGroupTitle("登录凭证")
+
+        SettingsActionCard(
+            title = "备份与恢复",
+            subtitle = "导出或导入各平台 Cookie 凭证",
+            showArrow = true,
+            onClick = { showBackupRestoreDialog = true },
+        )
+
+        SettingsGroupTitle("在线歌词源")
+
+        SettingsSwitchCard(
+            title = "LrcLib 歌词库",
+            subtitle = "开源开放的全球歌词同步数据库",
+            checked = settings.isEnabled(LyricProvider.LRCLIB),
+            onCheckedChange = { onProviderEnabledChange(LyricProvider.LRCLIB, it) },
+        )
+        SettingsSwitchCard(
+            title = "网易云音乐歌词",
+            subtitle = "匹配网易云音乐平台同步歌词与翻译",
+            checked = settings.isEnabled(LyricProvider.NETEASE_NATIVE),
+            onCheckedChange = { onProviderEnabledChange(LyricProvider.NETEASE_NATIVE, it) },
+        )
+        SettingsSwitchCard(
+            title = "QQ 音乐歌词",
+            subtitle = "匹配 QQ 音乐平台同步歌词与逐字逐句翻译",
+            checked = settings.isEnabled(LyricProvider.QQ_NATIVE),
+            onCheckedChange = { onProviderEnabledChange(LyricProvider.QQ_NATIVE, it) },
+        )
     }
 
-    if (showManualInputDialog) {
-        var input by remember { mutableStateOf("") }
-        AlertDialog(
-            onDismissRequest = { showManualInputDialog = false },
-            title = { Text("导入 ${platform.displayName} 凭证") },
-            text = {
-                OutlinedTextField(
-                    value = input,
-                    onValueChange = { input = it },
-                    placeholder = { Text("粘贴 Cookie 或凭证 JSON...") },
-                    modifier = Modifier.fillMaxWidth(),
-                    minLines = 4,
-                )
+    if (showBackupRestoreDialog) {
+        BackupRestoreDialog(
+            onDismiss = { showBackupRestoreDialog = false },
+            onExport = {
+                val array = JSONArray()
+                OnlinePlatform.values().forEach { p ->
+                    val acc = onlineAccountManager.getAccountState(p)
+                    if (acc.isLoggedIn) {
+                        array.put(JSONObject().apply {
+                            put("platform", p.name)
+                            put("userName", acc.userName ?: "")
+                            put("cookies", acc.cookiesJson ?: "{}")
+                        })
+                    }
+                }
+                val json = array.toString(2)
+                val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                clipboard.setPrimaryClip(ClipData.newPlainText("deckmusic_accounts", json))
+                Toast.makeText(context, "凭证已导出并复制到剪贴板", Toast.LENGTH_SHORT).show()
+                showBackupRestoreDialog = false
             },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        if (input.isNotBlank()) {
-                            val success = onlineAccountManager.importCredentials(platform, input)
-                            if (success) {
-                                Toast.makeText(context, "凭证导入成功", Toast.LENGTH_SHORT).show()
-                                showManualInputDialog = false
-                            } else {
-                                Toast.makeText(context, "凭证格式无效", Toast.LENGTH_SHORT).show()
+            onImport = { json ->
+                var successCount = 0
+                try {
+                    val array = JSONArray(json)
+                    for (i in 0 until array.length()) {
+                        val item = array.getJSONObject(i)
+                        val pName = item.optString("platform")
+                        val platform = runCatching { OnlinePlatform.valueOf(pName) }.getOrNull()
+                        if (platform != null) {
+                            val cookies = item.optString("cookies")
+                            val user = item.optString("userName").takeIf { it.isNotBlank() }
+                            if (cookies.isNotBlank()) {
+                                onlineAccountManager.login(platform, cookies, user)
+                                successCount++
                             }
                         }
-                    },
-                ) {
-                    Text("导入")
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showManualInputDialog = false }) {
-                    Text("取消")
-                }
+                    }
+                } catch (_: Exception) {}
+                Toast.makeText(context, if (successCount > 0) "已成功导入 $successCount 个平台凭证" else "凭证导入失败，格式错误", Toast.LENGTH_SHORT).show()
+                if (successCount > 0) showBackupRestoreDialog = false
             },
         )
     }
 }
 
-/**
- * 显示范围配置弹窗（对应截图 2）
- */
 @Composable
-private fun ProviderScopeConfigDialog(
-    platform: OnlinePlatform,
-    accountState: ProviderAccountState,
-    onlineAccountManager: OnlineAccountManager,
+private fun BackupRestoreDialog(
     onDismiss: () -> Unit,
+    onExport: () -> Unit,
+    onImport: (String) -> Unit,
 ) {
-    val scopes = accountState.scopes
-    val allScopes = listOf(
-        "search" to "搜索",
-        "recommend" to "推荐",
-        "explore" to "探索",
-    )
+    var importText by rememberSaveable { mutableStateOf("") }
+    var isImportMode by rememberSaveable { mutableStateOf(false) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = {
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(
-                    text = platform.displayName,
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold,
-                )
-                Text(
-                    text = "显示范围",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-        },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                allScopes.forEach { (key, label) ->
-                    val isChecked = scopes.contains(key)
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(12.dp))
-                            .clickable {
-                                val nextScopes = if (isChecked) scopes - key else scopes + key
-                                onlineAccountManager.setPlatformScopes(platform, nextScopes)
-                            }
-                            .padding(vertical = 12.dp, horizontal = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                    ) {
-                        Column {
-                            Text(
-                                text = label,
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.SemiBold,
-                                color = MaterialTheme.colorScheme.onSurface,
-                            )
-                            Text(
-                                text = if (isChecked) "已显示" else "未显示",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-
-                        if (isChecked) {
-                            Box(
-                                modifier = Modifier
-                                    .size(24.dp)
-                                    .clip(CircleShape)
-                                    .background(MaterialTheme.colorScheme.primary),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Filled.Check,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.onPrimary,
-                                    modifier = Modifier.size(16.dp),
-                                )
-                            }
-                        } else {
-                            Box(
-                                modifier = Modifier
-                                    .size(24.dp)
-                                    .clip(CircleShape)
-                                    .background(MaterialTheme.colorScheme.surfaceVariant),
-                            )
-                        }
-                    }
-                }
-            }
-        },
-        confirmButton = {
-            TextButton(onClick = onDismiss) {
-                Text("完成", fontWeight = FontWeight.Bold)
-            }
-        },
-    )
-}
-
-/**
- * 凭证全局备份与恢复弹窗
- */
-@Composable
-private fun ProviderBackupRestoreDialog(
-    accountsState: Map<OnlinePlatform, ProviderAccountState>,
-    onlineAccountManager: OnlineAccountManager,
-    onDismiss: () -> Unit,
-) {
-    val context = LocalContext.current
-    var importText by remember { mutableStateOf("") }
-    var isImportMode by remember { mutableStateOf(false) }
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(if (isImportMode) "导入所有音源凭证" else "音源凭证备份与恢复") },
+        title = { Text(text = if (isImportMode) "导入账号凭证" else "备份与恢复凭证") },
         text = {
             if (isImportMode) {
-                OutlinedTextField(
-                    value = importText,
-                    onValueChange = { importText = it },
-                    placeholder = { Text("在此粘贴备份 JSON...") },
-                    modifier = Modifier.fillMaxWidth(),
-                    minLines = 4,
-                )
-            } else {
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
-                        text = "可将当前已登录的所有平台 Cookie 凭证导出备份，或从已有备份中一键恢复。",
-                        style = MaterialTheme.typography.bodyMedium,
+                        text = "请粘贴之前导出的凭证 JSON 内容：",
+                        style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                    Button(
-                        onClick = {
-                            val array = org.json.JSONArray()
-                            accountsState.forEach { (platform, acc) ->
-                                if (acc.isLoggedIn && !acc.cookiesJson.isNullOrBlank()) {
-                                    val obj = org.json.JSONObject()
-                                    obj.put("platform", platform.name)
-                                    obj.put("userName", acc.userName ?: "")
-                                    obj.put("cookies", acc.cookiesJson)
-                                    array.put(obj)
-                                }
-                            }
-                            val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
-                            clipboard.setPrimaryClip(android.content.ClipData.newPlainText("All Credentials", array.toString(2)))
-                            Toast.makeText(context, "已导出并复制所有凭证", Toast.LENGTH_SHORT).show()
-                            onDismiss()
-                        },
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Text("导出全部凭证至剪贴板")
-                    }
-                    OutlinedButton(
-                        onClick = { isImportMode = true },
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Text("从 JSON 恢复凭证")
-                    }
+                    BasicTextField(
+                        value = importText,
+                        onValueChange = { importText = it },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(120.dp)
+                            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f), RoundedCornerShape(8.dp))
+                            .padding(8.dp),
+                    )
                 }
+            } else {
+                Text(
+                    text = "导出功能会将所有已登录平台的 Cookie 编码为文本并复制到剪贴板。导入功能可恢复凭证。",
+                    style = MaterialTheme.typography.bodyMedium,
+                )
             }
         },
         confirmButton = {
             if (isImportMode) {
                 TextButton(
-                    onClick = {
-                        try {
-                            val array = org.json.JSONArray(importText)
-                            for (i in 0 until array.length()) {
-                                val item = array.getJSONObject(i)
-                                val platform = OnlinePlatform.valueOf(item.getString("platform"))
-                                val cookies = item.getString("cookies")
-                                val userName = item.optString("userName")
-                                onlineAccountManager.login(platform, cookies, userName)
-                            }
-                            Toast.makeText(context, "凭证恢复成功", Toast.LENGTH_SHORT).show()
-                            onDismiss()
-                        } catch (e: Exception) {
-                            Toast.makeText(context, "备份 JSON 格式错误", Toast.LENGTH_SHORT).show()
-                        }
-                    },
+                    onClick = { onImport(importText) },
+                    enabled = importText.isNotBlank(),
                 ) {
-                    Text("恢复")
+                    Text(text = "确认导入")
                 }
             } else {
-                TextButton(onClick = onDismiss) {
-                    Text("关闭")
+                TextButton(onClick = onExport) {
+                    Text(text = "导出至剪贴板")
                 }
             }
         },
         dismissButton = {
             if (isImportMode) {
                 TextButton(onClick = { isImportMode = false }) {
-                    Text("返回")
+                    Text(text = "返回")
                 }
-            }
-        },
-    )
-}
-
-
-@Composable
-private fun CustomSourceUrlDialog(
-    initialUrl: String,
-    isImporting: Boolean,
-    onDismiss: () -> Unit,
-    onConfirm: (String) -> Unit,
-) {
-    var urlText by rememberSaveable(initialUrl) { mutableStateOf(initialUrl) }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = {
-            Text(text = stringResource(R.string.settings_custom_source_dialog_title))
-        },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(
-                    text = "输入或粘贴 JS 音源链接：",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                OutlinedTextField(
-                    value = urlText,
-                    onValueChange = { urlText = it },
-                    singleLine = false,
-                    maxLines = 3,
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(12.dp),
-                )
-            }
-        },
-        confirmButton = {
-            TextButton(
-                onClick = { onConfirm(urlText) },
-                enabled = urlText.isNotBlank() && !isImporting,
-            ) {
-                Text(text = stringResource(R.string.action_confirm))
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text(text = stringResource(R.string.action_cancel))
-            }
-        },
-    )
-}
-
-@Composable
-private fun CustomSourceManagerDialog(
-    customSources: List<CustomSource>,
-    activeCustomSource: CustomSource?,
-    onDismiss: () -> Unit,
-    onSelectActive: (String) -> Unit,
-    onDeleteSource: (String) -> Unit,
-) {
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = {
-            Text(
-                text = "音源管理",
-                style = MaterialTheme.typography.titleLarge,
-            )
-        },
-        text = {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                Text(
-                    text = "已导入的音源列表（点击切换，支持删除）：",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-
-                customSources.forEach { source ->
-                    val isSelected = source.id == activeCustomSource?.id
-                    Card(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable { onSelectActive(source.id) },
-                        shape = RoundedCornerShape(12.dp),
-                        colors = CardDefaults.cardColors(
-                            containerColor = if (isSelected) {
-                                MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f)
-                            } else {
-                                MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
-                            }
-                        ),
-                    ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(12.dp),
-                            verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
-                        ) {
-                            Icon(
-                                imageVector = if (isSelected) Icons.Filled.CheckCircle else Icons.Filled.RadioButtonUnchecked,
-                                contentDescription = null,
-                                tint = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(20.dp),
-                            )
-                            Spacer(modifier = Modifier.width(10.dp))
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = source.name,
-                                    style = MaterialTheme.typography.titleMedium,
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                )
-                                Spacer(modifier = Modifier.height(2.dp))
-                                Text(
-                                    text = "v${source.version} · ${source.author} · 共 ${source.channels.size} 个渠道",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
-                            if (customSources.size > 1) {
-                                IconButton(
-                                    onClick = { onDeleteSource(source.id) },
-                                    modifier = Modifier.size(28.dp),
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Filled.Delete,
-                                        contentDescription = "删除音源",
-                                        tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
-                                        modifier = Modifier.size(16.dp),
-                                    )
-                                }
-                            }
-                        }
+            } else {
+                Row {
+                    TextButton(onClick = { isImportMode = true }) {
+                        Text(text = "导入凭证")
+                    }
+                    TextButton(onClick = onDismiss) {
+                        Text(text = "取消")
                     }
                 }
-            }
-        },
-        confirmButton = {
-            TextButton(onClick = onDismiss) {
-                Text(text = "完成")
             }
         },
     )
 }
 
 /**
- * 二级菜单 2：通用设置
+ * 2. 播放管理二级页面 (Card-Pill 风格)
  */
 @Composable
-private fun GeneralSettingsPage(
+private fun PlaybackManagementSettingsPage(
     settings: PlaybackSettings,
-    onDuckOnTransientLossChange: (Boolean) -> Unit,
+    playbackSettingsViewModel: PlaybackSettingsViewModel,
 ) {
     val context = LocalContext.current
-
-    Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        SettingsSection(titleRes = R.string.settings_audio_output_title) {
-            SettingSwitchRow(
-                icon = Icons.Filled.GraphicEq,
-                titleRes = R.string.settings_audio_output_title,
-                subtitleRes = R.string.settings_audio_output_subtitle,
-                checked = settings.duckOnTransientLoss,
-                onCheckedChange = onDuckOnTransientLossChange,
-            )
-        }
-
-        // 调用 Android 系统原生均衡器
-        SettingsSection(titleRes = R.string.settings_system_equalizer_title) {
-            SettingValueRow(
-                icon = Icons.Filled.GraphicEq,
-                titleRes = R.string.settings_system_equalizer_title,
-                subtitleRes = R.string.settings_system_equalizer_subtitle,
-                onClick = {
-                    val intent = Intent(AudioEffect.ACTION_DISPLAY_AUDIO_EFFECT_CONTROL_PANEL).apply {
-                        putExtra(AudioEffect.EXTRA_PACKAGE_NAME, context.packageName)
-                    }
-                    try {
-                        context.startActivity(intent)
-                    } catch (_: Exception) {
-                        try {
-                            context.startActivity(Intent(Settings.ACTION_SOUND_SETTINGS))
-                        } catch (_: Exception) {
-                            Toast.makeText(context, context.getString(R.string.settings_system_equalizer_not_found), Toast.LENGTH_SHORT).show()
-                        }
-                    }
-                },
-            )
-        }
-    }
-}
-
-/**
- * 二级菜单 3：主题设置（深浅模式、动态取色、调色板）
- */
-@Composable
-private fun ThemeSettingsPage(
-    themeSettings: AppThemeSettings,
-    onThemeModeChange: (AppThemeMode) -> Unit,
-    onAccentColorChange: (AccentColorPreset) -> Unit,
-    onMonetColorSourceChange: (MonetColorSource) -> Unit,
-    onImageSeedColorChange: (Int) -> Unit,
-) {
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    val imagePicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
-        if (uri == null) return@rememberLauncherForActivityResult
-        scope.launch {
-            extractSeedColorFromImage(context, uri)?.let(onImageSeedColorChange)
-        }
-    }
-
-    Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        // 深浅外观
-        SettingsSection(titleRes = R.string.settings_theme_mode_title) {
-            AppThemeMode.values().forEachIndexed { index, mode ->
-                RadioOptionRow(
-                    selected = themeSettings.themeMode == mode,
-                    titleRes = mode.labelRes(),
-                    subtitleRes = mode.descriptionRes(),
-                    onClick = { onThemeModeChange(mode) },
-                )
-                if (index != AppThemeMode.values().lastIndex) {
-                    SettingsDivider(modifier = Modifier.padding(start = 54.dp))
-                }
-            }
-        }
-
-        // 自定义图片提取主题
-        SettingsSection(titleRes = R.string.settings_monet_image_title) {
-            SettingValueRow(
-                icon = Icons.Filled.ColorLens,
-                titleRes = R.string.settings_monet_image_title,
-                subtitleRes = R.string.settings_monet_image_subtitle,
-                value = themeSettings.imageSeedColorArgb?.toHexColor() ?: stringResource(R.string.settings_monet_image_empty),
-                onClick = { imagePicker.launch("image/*") },
-            )
-        }
-
-        // 跟随壁纸动态取色（移动到从图片提取颜色的下方）
-        SettingsSection(titleRes = R.string.settings_dynamic_color_title) {
-            SettingSwitchRow(
-                icon = Icons.Filled.Palette,
-                titleRes = R.string.settings_monet_source_wallpaper,
-                subtitleRes = R.string.settings_monet_source_wallpaper_desc,
-                checked = themeSettings.monetColorSource == MonetColorSource.WALLPAPER,
-                onCheckedChange = { isChecked ->
-                    onMonetColorSourceChange(if (isChecked) MonetColorSource.WALLPAPER else MonetColorSource.OFF)
-                },
-            )
-        }
-    }
-}
-
-/**
- * 二级菜单 4：个性化设置（锁屏、通知栏）
- */
-@Composable
-private fun PersonalizationSettingsPage(
-    themeSettings: AppThemeSettings,
-    onLockScreenEnabledChange: (Boolean) -> Unit,
-    onNotificationStyleChange: (NotificationBarStyle) -> Unit,
-) {
-    val context = LocalContext.current
-
-    Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        SettingsSection(titleRes = R.string.settings_lock_screen_title) {
-            SettingSwitchRow(
-                icon = Icons.Filled.Tune,
-                titleRes = R.string.settings_lock_screen_title,
-                subtitleRes = R.string.settings_lock_screen_subtitle,
-                checked = themeSettings.lockScreenEnabled,
-                onCheckedChange = onLockScreenEnabledChange,
-            )
-        }
-
-        SettingsSection(titleRes = R.string.settings_notification_style_title) {
-            RadioOptionRow(
-                selected = themeSettings.notificationStyle == NotificationBarStyle.FULL,
-                titleRes = R.string.settings_notification_style_full,
-                subtitleRes = R.string.settings_notification_style_full_desc,
-                onClick = { onNotificationStyleChange(NotificationBarStyle.FULL) },
-            )
-            SettingsDivider(modifier = Modifier.padding(start = 54.dp))
-            RadioOptionRow(
-                selected = themeSettings.notificationStyle == NotificationBarStyle.COMPACT,
-                titleRes = R.string.settings_notification_style_compact,
-                subtitleRes = R.string.settings_notification_style_compact_desc,
-                onClick = { onNotificationStyleChange(NotificationBarStyle.COMPACT) },
-            )
-        }
-
-        // 系统通知栏设置跳转
-        SettingsSection(titleRes = R.string.settings_notifications_title) {
-            SettingValueRow(
-                icon = Icons.Filled.Notifications,
-                titleRes = R.string.settings_notifications_title,
-                subtitleRes = R.string.settings_notifications_subtitle,
-                onClick = {
-                    try {
-                        val intent = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
-                            putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
-                        }
-                        context.startActivity(intent)
-                    } catch (_: Exception) {
-                        val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
-                            data = Uri.fromParts("package", context.packageName, null)
-                        }
-                        context.startActivity(intent)
-                    }
-                },
-            )
-        }
-    }
-}
-
-/**
- * 二级菜单 5：动效设置（淡入淡出、无缝播放）
- */
-@Composable
-private fun MotionSettingsPage(
-    settings: PlaybackSettings,
-    onGaplessPlaybackChange: (Boolean) -> Unit,
-    onFadeDurationChange: (Int) -> Unit,
-) {
     var showFadeDialog by rememberSaveable { mutableStateOf(false) }
 
-    Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        SettingsSection(titleRes = R.string.settings_motion_title) {
-            SettingSwitchRow(
-                icon = Icons.Filled.Sync,
-                titleRes = R.string.settings_gapless_title,
-                subtitleRes = R.string.settings_gapless_subtitle,
-                checked = settings.gaplessPlaybackEnabled,
-                onCheckedChange = onGaplessPlaybackChange,
-            )
-            SettingsDivider()
-            SettingValueRow(
-                icon = Icons.Filled.Cached,
-                titleRes = R.string.settings_crossfade_title,
-                subtitleRes = R.string.settings_crossfade_subtitle,
-                value = stringResource(R.string.settings_crossfade_value_seconds, settings.fadeDurationSeconds),
-                onClick = { showFadeDialog = true },
-            )
-        }
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        SettingsGroupTitle("音频输出", modifier = Modifier.padding(top = 0.dp))
+
+        SettingsActionCard(
+            title = "系统均衡器",
+            subtitle = null,
+            showArrow = true,
+            onClick = {
+                val intent = Intent(AudioEffect.ACTION_DISPLAY_AUDIO_EFFECT_CONTROL_PANEL).apply {
+                    putExtra(AudioEffect.EXTRA_PACKAGE_NAME, context.packageName)
+                    putExtra(AudioEffect.EXTRA_CONTENT_TYPE, AudioEffect.CONTENT_TYPE_MUSIC)
+                }
+                try {
+                    context.startActivity(intent)
+                } catch (_: Exception) {
+                    Toast.makeText(context, "未检测到系统支持的均衡器面板", Toast.LENGTH_SHORT).show()
+                }
+            },
+        )
+
+        SettingsGroupTitle("播放设置")
+
+        SettingsSwitchCard(
+            title = "无缝播放",
+            subtitle = "消除相邻曲目之间的静音空白与停顿",
+            checked = settings.gaplessPlaybackEnabled,
+            onCheckedChange = playbackSettingsViewModel::setGaplessPlaybackEnabled,
+        )
+
+        SettingsActionCard(
+            title = "淡入淡出",
+            subtitle = "设置手动切歌时的音量过渡时长",
+            value = "${settings.fadeDurationSeconds} 秒",
+            showArrow = true,
+            onClick = { showFadeDialog = true },
+        )
     }
 
     if (showFadeDialog) {
@@ -2144,7 +1171,7 @@ private fun MotionSettingsPage(
             initialSeconds = settings.fadeDurationSeconds,
             onDismiss = { showFadeDialog = false },
             onConfirm = {
-                onFadeDurationChange(it)
+                playbackSettingsViewModel.setFadeDurationSeconds(it)
                 showFadeDialog = false
             },
         )
@@ -2167,240 +1194,500 @@ private fun FadeDurationDialog(
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(
                     text = stringResource(R.string.settings_crossfade_value_seconds, selectedSeconds),
-                    style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    fontWeight = FontWeight.SemiBold,
                 )
                 Slider(
                     value = selectedSeconds.toFloat(),
-                    onValueChange = { selectedSeconds = it.toInt().coerceIn(0, 12) },
+                    onValueChange = { selectedSeconds = it.toInt() },
                     valueRange = 0f..12f,
                     steps = 11,
                 )
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    Text(
-                        text = stringResource(R.string.settings_crossfade_min),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    Text(
-                        text = stringResource(R.string.settings_crossfade_max),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
             }
         },
         confirmButton = {
             TextButton(onClick = { onConfirm(selectedSeconds) }) {
-                Text(text = stringResource(R.string.action_confirm))
+                Text(text = stringResource(android.R.string.ok))
             }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) {
-                Text(text = stringResource(R.string.action_cancel))
+                Text(text = stringResource(android.R.string.cancel))
             }
         },
     )
 }
 
 /**
- * 二级菜单 6：歌曲扫描
+ * 3. 音乐管理二级页面 (Card-Pill 风格)
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun ScanSettingsPage(
+private fun MusicManagementSettingsPage(
     settings: MusicScanSettings,
-    onAutoScanChange: (Boolean) -> Unit,
-    onDurationFilterChange: (Boolean) -> Unit,
-    onSizeFilterChange: (Boolean) -> Unit,
-    onScanDirectoryChange: (String?) -> Unit,
-    onRescan: () -> Unit,
+    musicScanSettingsViewModel: MusicScanSettingsViewModel,
+    lyricsApiSettingsViewModel: LyricsApiSettingsViewModel,
 ) {
     val context = LocalContext.current
-    val folderPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+    var showClearCacheSheet by rememberSaveable { mutableStateOf(false) }
+    var cacheSizeText by remember { mutableStateOf("计算中...") }
+
+    val storagePermissionGranted = remember {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            context.checkSelfPermission(android.Manifest.permission.READ_MEDIA_AUDIO) == android.content.pm.PackageManager.PERMISSION_GRANTED
+        } else {
+            context.checkSelfPermission(android.Manifest.permission.READ_EXTERNAL_STORAGE) == android.content.pm.PackageManager.PERMISSION_GRANTED
+        }
+    }
+    val storageSummary = if (storagePermissionGranted) "已授权" else "需要授权"
+
+    LaunchedEffect(Unit) {
+        val totalBytes = withContext(Dispatchers.IO) {
+            val cacheDir = context.cacheDir
+            cacheDir.walkTopDown().filter { it.isFile }.map { it.length() }.sum()
+        }
+        val mb = totalBytes / (1024.0 * 1024.0)
+        cacheSizeText = if (mb >= 1.0) String.format("%.1f MB", mb) else String.format("%d KB", totalBytes / 1024)
+    }
+
+    val dirPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocumentTree(),
+    ) { uri ->
         if (uri != null) {
-            val docId = try {
-                android.provider.DocumentsContract.getTreeDocumentId(uri)
-            } catch (_: Exception) {
-                null
-            }
-            val realPath = if (docId != null) {
-                if (docId.startsWith("raw:")) {
-                    docId.removePrefix("raw:")
-                } else {
-                    val parts = docId.split(":")
-                    if (parts.size >= 2) {
-                        val volume = parts[0]
-                        val relative = parts[1]
-                        if (volume.equals("primary", ignoreCase = true)) {
-                            "/storage/emulated/0/$relative"
-                        } else {
-                            "/storage/$volume/$relative"
+            musicScanSettingsViewModel.setScanDirectory(uri.toString())
+            Toast.makeText(context, "扫描目录已更新", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        SettingsGroupTitle("本地音乐扫描", modifier = Modifier.padding(top = 0.dp))
+
+        SettingsSwitchCard(
+            title = "自动扫描",
+            subtitle = "在应用启动时自动检测媒体库变化",
+            checked = settings.autoScanEnabled,
+            onCheckedChange = musicScanSettingsViewModel::setAutoScanEnabled,
+        )
+
+        SettingsActionCard(
+            title = "扫描目录",
+            subtitle = "限制本地音乐扫描的指定路径",
+            value = if (settings.scanDirectory.isNullOrBlank()) "全盘扫描" else settings.scanDirectory,
+            showArrow = true,
+            onClick = { dirPickerLauncher.launch(null) },
+        )
+
+        SettingsActionCard(
+            title = "立即全量扫描",
+            subtitle = "重新读取设备中的全部本地音频文件",
+            showArrow = true,
+            onClick = {
+                musicScanSettingsViewModel.rescan {
+                    Toast.makeText(context, "扫描完毕", Toast.LENGTH_SHORT).show()
+                }
+            },
+        )
+
+        SettingsGroupTitle("过滤规则")
+
+        SettingsSwitchCard(
+            title = "按时长过滤",
+            subtitle = "自动隐藏小于 60 秒的短音频文件",
+            checked = settings.durationFilterEnabled,
+            onCheckedChange = musicScanSettingsViewModel::setDurationFilterEnabled,
+        )
+
+        SettingsSwitchCard(
+            title = "按大小过滤",
+            subtitle = "自动隐藏小于 1 MB 的音频文件",
+            checked = settings.sizeFilterEnabled,
+            onCheckedChange = musicScanSettingsViewModel::setSizeFilterEnabled,
+        )
+
+        SettingsGroupTitle("存储与缓存")
+
+        SettingsActionCard(
+            title = "存储访问权限",
+            subtitle = null,
+            value = storageSummary,
+            showArrow = true,
+            onClick = {
+                val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                    data = Uri.fromParts("package", context.packageName, null)
+                }
+                try {
+                    context.startActivity(intent)
+                } catch (_: Exception) {
+                    Toast.makeText(context, "请在系统设置中授予存储权限", Toast.LENGTH_SHORT).show()
+                }
+            },
+        )
+
+        SettingsActionCard(
+            title = "缓存占用",
+            subtitle = "网络音频分片、离线歌词与专辑封面缓存",
+            value = cacheSizeText,
+        )
+
+        SettingsActionCard(
+            title = "清理应用缓存",
+            subtitle = "释放本地存储空间",
+            showArrow = true,
+            onClick = { showClearCacheSheet = true },
+        )
+    }
+
+    if (showClearCacheSheet) {
+        val sheetState = rememberModalBottomSheetState()
+        val scope = rememberCoroutineScope()
+        ModalBottomSheet(
+            onDismissRequest = { showClearCacheSheet = false },
+            sheetState = sheetState,
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(24.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp),
+            ) {
+                Text(
+                    text = "清理缓存",
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold,
+                )
+                Text(
+                    text = "当前累计占用存储约 $cacheSizeText。清理临时缓存不会影响本地已下载音乐和歌单记录。",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                TextButton(
+                    onClick = {
+                        lyricsApiSettingsViewModel.clearCache {
+                            Toast.makeText(context, "缓存清理完毕", Toast.LENGTH_SHORT).show()
+                            cacheSizeText = "0 KB"
                         }
-                    } else {
-                        uri.path ?: docId
+                        scope.launch { sheetState.hide() }.invokeOnCompletion {
+                            showClearCacheSheet = false
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
+                ) {
+                    Text(text = "立即清理全部临时缓存", fontWeight = FontWeight.Bold)
+                }
+                Spacer(modifier = Modifier.height(16.dp))
+            }
+        }
+    }
+}
+
+/**
+ * 4. 主题设置二级页面 (Card-Pill 风格，完全匹配参考图片)
+ */
+@Composable
+private fun ThemeSettingsPage(
+    themeSettings: AppThemeSettings,
+    onThemeModeChange: (AppThemeMode) -> Unit,
+    onAccentColorChange: (AccentColorPreset) -> Unit = {},
+    onMonetColorSourceChange: (MonetColorSource) -> Unit,
+    onImageSeedColorChange: (Int) -> Unit = {},
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        SettingsGroupTitle("主题模式", modifier = Modifier.padding(top = 0.dp))
+
+        SettingsRadioCard(
+            selected = themeSettings.themeMode == AppThemeMode.SYSTEM,
+            title = "跟随系统",
+            subtitle = "根据系统深浅色自动切换",
+            onClick = { onThemeModeChange(AppThemeMode.SYSTEM) },
+        )
+
+        SettingsRadioCard(
+            selected = themeSettings.themeMode == AppThemeMode.DARK,
+            title = "深色模式",
+            subtitle = "固定使用黑色背景，适合夜间听歌",
+            onClick = { onThemeModeChange(AppThemeMode.DARK) },
+        )
+
+        SettingsRadioCard(
+            selected = themeSettings.themeMode == AppThemeMode.LIGHT,
+            title = "浅色模式",
+            subtitle = "固定使用浅色背景，适合户外强光",
+            onClick = { onThemeModeChange(AppThemeMode.LIGHT) },
+        )
+
+        SettingsGroupTitle("色彩模式")
+
+        SettingsSwitchCard(
+            title = "跟随壁纸",
+            subtitle = "Android 12+ 使用系统 Material You 动态色",
+            checked = themeSettings.monetColorSource == MonetColorSource.WALLPAPER,
+            onCheckedChange = { isChecked ->
+                onMonetColorSourceChange(if (isChecked) MonetColorSource.WALLPAPER else MonetColorSource.OFF)
+            },
+        )
+    }
+}
+
+/**
+ * 5. 通知管理二级页面 (Card-Pill 风格)
+ */
+@Composable
+private fun NotificationManagementSettingsPage(
+    themeSettings: AppThemeSettings,
+    onLockScreenEnabledChange: (Boolean) -> Unit,
+    onNotificationStyleChange: (NotificationBarStyle) -> Unit,
+) {
+    val context = LocalContext.current
+    val notificationManager = remember { context.getSystemService(Context.NOTIFICATION_SERVICE) as? android.app.NotificationManager }
+    val hasNotificationPermission = remember { notificationManager?.areNotificationsEnabled() ?: true }
+    val notificationPermissionSummary = if (hasNotificationPermission) "已允许" else "需要授权"
+
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        SettingsGroupTitle("锁屏显示", modifier = Modifier.padding(top = 0.dp))
+
+        SettingsSwitchCard(
+            title = "锁屏播放器",
+            subtitle = "在系统锁屏界面显示专辑封面与播放控制",
+            checked = themeSettings.lockScreenEnabled,
+            onCheckedChange = onLockScreenEnabledChange,
+        )
+
+        SettingsGroupTitle("状态栏与通知栏样式")
+
+        SettingsRadioCard(
+            selected = themeSettings.notificationStyle == NotificationBarStyle.FULL,
+            title = "完整样式",
+            subtitle = "显示完整播放控制与封面海报大图",
+            onClick = { onNotificationStyleChange(NotificationBarStyle.FULL) },
+        )
+
+        SettingsRadioCard(
+            selected = themeSettings.notificationStyle == NotificationBarStyle.COMPACT,
+            title = "紧凑样式",
+            subtitle = "精简控件排布，仅保留核心控制键",
+            onClick = { onNotificationStyleChange(NotificationBarStyle.COMPACT) },
+        )
+
+        SettingsGroupTitle("系统权限与后台保活")
+
+        SettingsActionCard(
+            title = "系统通知权限",
+            value = notificationPermissionSummary,
+            showArrow = true,
+            onClick = {
+                val intent = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
+                    putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+                }
+                try {
+                    context.startActivity(intent)
+                } catch (_: Exception) {
+                    Toast.makeText(context, "请在系统设置中管理通知权限", Toast.LENGTH_SHORT).show()
+                }
+            },
+        )
+
+        SettingsActionCard(
+            title = "后台保活建议",
+            subtitle = "建议在系统设置中允许 Deckmusic 后台自启并锁定后台卡片",
+            showArrow = true,
+            onClick = {
+                try {
+                    context.startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+                } catch (_: Exception) {
+                    Toast.makeText(context, "请前往系统电池管理设置无限制后台", Toast.LENGTH_SHORT).show()
+                }
+            },
+        )
+    }
+}
+
+/**
+ * 6. 实验功能二级页面 (Card-Pill 风格)
+ */
+@Composable
+private fun ExperimentalSettingsPage(
+    onBack: () -> Unit,
+) {
+    val context = LocalContext.current
+    var showLogDetails by rememberSaveable { mutableStateOf(false) }
+
+    BackHandler(enabled = showLogDetails) {
+        showLogDetails = false
+    }
+
+    if (!showLogDetails) {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            SettingsGroupTitle("调试与诊断", modifier = Modifier.padding(top = 0.dp))
+
+            SettingsActionCard(
+                title = "调试日志",
+                subtitle = "查看应用运行状态与日志流",
+                showArrow = true,
+                onClick = { showLogDetails = true },
+            )
+        }
+    } else {
+        var logs by remember { mutableStateOf(AppLogCollector.getAllLogs()) }
+        var selectedFilter by rememberSaveable { mutableStateOf("全部") }
+        val filters = listOf("全部", "信息", "警告", "错误")
+
+        val filteredLogs = remember(logs, selectedFilter) {
+            if (logs.isBlank()) ""
+            else {
+                val lines = logs.lines()
+                when (selectedFilter) {
+                    "信息" -> lines.filter { it.contains("INFO", ignoreCase = true) || !it.contains("WARN", ignoreCase = true) && !it.contains("ERR", ignoreCase = true) }.joinToString("\n")
+                    "警告" -> lines.filter { it.contains("WARN", ignoreCase = true) }.joinToString("\n")
+                    "错误" -> lines.filter { it.contains("ERROR", ignoreCase = true) || it.contains("FATAL", ignoreCase = true) }.joinToString("\n")
+                    else -> logs
+                }
+            }
+        }
+
+        val colorScheme = MaterialTheme.colorScheme
+        val isDark = colorScheme.background.luminance() <= 0.5f
+        val surfaceColor = if (isDark) colorScheme.surfaceContainer else Color.White
+        val surface2Color = if (isDark) colorScheme.surfaceContainerHigh else Color(0xFFF3F4F6)
+        val textPrimaryColor = if (isDark) colorScheme.onBackground else Color(0xFF3F3F46)
+        val textMutedColor = if (isDark) colorScheme.onSurfaceVariant else Color(0xFF657168)
+        val accentColor = if (isDark) colorScheme.primary else Color(0xFF3F5949)
+        val cardBorderColor = if (isDark) colorScheme.outlineVariant.copy(alpha = 0.20f) else Color(0xFFE5E7EB)
+
+        Column(
+            modifier = Modifier.fillMaxSize(),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            // Actions 操作按钮
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                OutlinedButton(
+                    onClick = {
+                        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                        val clip = ClipData.newPlainText("deckmusic_logs", logs)
+                        clipboard.setPrimaryClip(clip)
+                        Toast.makeText(context, "日志已成功复制到剪贴板", Toast.LENGTH_SHORT).show()
+                    },
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Text(text = "复制日志")
+                }
+                OutlinedButton(
+                    onClick = {
+                        AppLogCollector.clear()
+                        logs = ""
+                        Toast.makeText(context, "日志已清空", Toast.LENGTH_SHORT).show()
+                    },
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Text(text = "清空")
+                }
+            }
+
+            // Filters 筛选标签
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState())
+                    .padding(horizontal = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                filters.forEach { filter ->
+                    val isActive = filter == selectedFilter
+                    Box(
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(if (isActive) accentColor else surface2Color)
+                            .clickable { selectedFilter = filter }
+                            .padding(horizontal = 14.dp, vertical = 7.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = filter,
+                            fontSize = 12.sp,
+                            fontWeight = if (isActive) FontWeight.Bold else FontWeight.Medium,
+                            color = if (isActive) Color.White else textMutedColor,
+                        )
                     }
                 }
-            } else {
-                uri.path ?: uri.toString()
             }
-            onScanDirectoryChange(realPath)
-            Toast.makeText(context, "已指定扫描目录: $realPath", Toast.LENGTH_SHORT).show()
-            onRescan()
-        }
-    }
 
-    Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        SettingsSection(titleRes = R.string.settings_song_scan_title) {
-            SettingSwitchRow(
-                icon = Icons.Filled.LibraryMusic,
-                titleRes = R.string.settings_auto_scan_title,
-                subtitleRes = R.string.settings_auto_scan_subtitle,
-                checked = settings.autoScanEnabled,
-                onCheckedChange = onAutoScanChange,
-            )
-            SettingsDivider()
-            SettingSwitchRow(
-                icon = Icons.Filled.Timer,
-                titleRes = R.string.settings_filter_duration_title,
-                subtitleRes = R.string.settings_filter_duration_subtitle,
-                checked = settings.durationFilterEnabled,
-                onCheckedChange = onDurationFilterChange,
-            )
-            SettingsDivider()
-            SettingSwitchRow(
-                icon = Icons.Filled.CleaningServices,
-                titleRes = R.string.settings_filter_size_title,
-                subtitleRes = R.string.settings_filter_size_subtitle,
-                checked = settings.sizeFilterEnabled,
-                onCheckedChange = onSizeFilterChange,
-            )
-        }
-
-        SettingsSection(titleRes = R.string.settings_scan_directories_title) {
-            SettingValueRow(
-                icon = Icons.Filled.FolderOpen,
-                titleRes = R.string.settings_scan_select_directory_title,
-                subtitleRes = R.string.settings_scan_select_directory_subtitle,
-                value = settings.scanDirectory ?: "全部音频目录",
-                onClick = { folderPicker.launch(null) },
-            )
-            if (settings.scanDirectory != null) {
-                SettingsDivider()
-                SettingValueRow(
-                    icon = Icons.Filled.Clear,
-                    title = "清除指定目录",
-                    subtitle = "重置为扫描设备全部音频文件",
-                    value = "重置",
-                    onClick = {
-                        onScanDirectoryChange(null)
-                        Toast.makeText(context, "已恢复全盘扫描", Toast.LENGTH_SHORT).show()
-                        onRescan()
-                    },
-                )
-            }
-            SettingsDivider()
-            SettingValueRow(
-                icon = Icons.Filled.Refresh,
-                titleRes = R.string.settings_scan_rescan_title,
-                subtitleRes = R.string.settings_scan_rescan_subtitle,
-                onClick = onRescan,
-            )
-        }
-
-        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
-            val hasAllFilesAccess = com.deckmusic.app.util.StoragePermissionUtils.hasAllFilesAccessPermission()
-            SettingsSection(title = "存储与文件管理权限") {
-                SettingValueRow(
-                    icon = Icons.Filled.FolderOpen,
-                    title = "所有文件访问权限",
-                    subtitle = if (hasAllFilesAccess) "已开启，直接修改与重命名源文件无需系统拦截确认" else "未开启，直接重命名源文件需在系统设置中开启此权限",
-                    value = if (hasAllFilesAccess) "已开启" else "去开启",
-                    onClick = { com.deckmusic.app.util.StoragePermissionUtils.openAllFilesAccessSettings(context) },
-                )
+            // Logbox 展示卡片
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(420.dp)
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(surfaceColor)
+                    .border(1.dp, cardBorderColor, RoundedCornerShape(16.dp))
+                    .padding(16.dp)
+                    .verticalScroll(rememberScrollState()),
+            ) {
+                if (filteredLogs.isBlank()) {
+                    Text(
+                        text = if (logs.isBlank()) "暂无日志记录。播放歌曲后返回此处查看。" else "当前筛选无匹配日志条目。",
+                        fontSize = 13.sp,
+                        color = textMutedColor,
+                        modifier = Modifier.padding(vertical = 12.dp),
+                    )
+                } else {
+                    SelectionContainer {
+                        Text(
+                            text = filteredLogs,
+                            fontSize = 11.sp,
+                            lineHeight = 18.sp,
+                            fontFamily = FontFamily.Monospace,
+                            color = textPrimaryColor.copy(alpha = 0.88f),
+                        )
+                    }
+                }
             }
         }
     }
 }
 
-
-
-private suspend fun extractSeedColorFromImage(context: Context, uri: Uri): Int? = withContext(Dispatchers.Default) {
-    try {
-        val bitmap = context.contentResolver.openInputStream(uri)?.use { input ->
-            BitmapFactory.decodeStream(input)
-        } ?: return@withContext null
-        val palette = Palette.from(bitmap)
-            .resizeBitmapArea(128 * 128)
-            .maximumColorCount(16)
-            .generate()
-        palette.vibrantSwatch?.rgb
-            ?: palette.dominantSwatch?.rgb
-            ?: palette.mutedSwatch?.rgb
-            ?: palette.lightVibrantSwatch?.rgb
-            ?: palette.darkVibrantSwatch?.rgb
-    } catch (_: Throwable) {
-        null
-    }
-}
-
-private fun Int.toHexColor(): String = "#%06X".format(0xFFFFFF and this)
+// ==================== 页面枚举 ====================
 
 private enum class SettingsPage(
     @StringRes val titleRes: Int,
     @StringRes val subtitleRes: Int,
     val icon: ImageVector,
 ) {
-    ThirdPartyPlatforms(
-        titleRes = R.string.settings_platforms_title,
-        subtitleRes = R.string.settings_platforms_subtitle,
-        icon = Icons.Filled.AccountCircle,
+    AccountAndSources(
+        titleRes = R.string.settings_account_and_sources_title,
+        subtitleRes = R.string.settings_account_and_sources_subtitle,
+        icon = Icons.Outlined.Cloud,
     ),
-    General(
-        titleRes = R.string.settings_general_title,
-        subtitleRes = R.string.settings_general_subtitle,
-        icon = Icons.Filled.Settings,
+    Playback(
+        titleRes = R.string.settings_playback_management_title,
+        subtitleRes = R.string.settings_playback_management_subtitle,
+        icon = Icons.Outlined.GraphicEq,
+    ),
+    MusicManagement(
+        titleRes = R.string.settings_music_management_title,
+        subtitleRes = R.string.settings_music_management_subtitle,
+        icon = Icons.Outlined.LibraryMusic,
     ),
     Theme(
-        titleRes = R.string.settings_theme_title,
-        subtitleRes = R.string.settings_theme_subtitle,
-        icon = Icons.Filled.Palette,
+        titleRes = R.string.settings_theme_settings_title,
+        subtitleRes = R.string.settings_theme_settings_subtitle,
+        icon = Icons.Outlined.Palette,
     ),
-    Personalization(
-        titleRes = R.string.settings_personalization_title,
-        subtitleRes = R.string.settings_personalization_subtitle,
-        icon = Icons.Filled.Tune,
+    Notification(
+        titleRes = R.string.settings_notification_management_title,
+        subtitleRes = R.string.settings_notification_management_subtitle,
+        icon = Icons.Outlined.Notifications,
     ),
-    Motion(
-        titleRes = R.string.settings_motion_title,
-        subtitleRes = R.string.settings_motion_subtitle,
-        icon = Icons.Filled.GraphicEq,
-    ),
-    Scan(
-        titleRes = R.string.settings_scan_title,
-        subtitleRes = R.string.settings_scan_subtitle,
-        icon = Icons.Filled.LibraryMusic,
+    Experimental(
+        titleRes = R.string.settings_experimental_features_title,
+        subtitleRes = R.string.settings_experimental_features_subtitle,
+        icon = Icons.Outlined.Science,
     ),
     About(
-        titleRes = R.string.settings_about_title_group,
-        subtitleRes = R.string.settings_about_subtitle_group,
-        icon = Icons.Filled.Info,
+        titleRes = R.string.settings_about_software_title,
+        subtitleRes = R.string.settings_about_software_subtitle,
+        icon = Icons.Outlined.Info,
     ),
-}
-
-@StringRes
-private fun AppThemeMode.labelRes(): Int = when (this) {
-    AppThemeMode.SYSTEM -> R.string.settings_theme_mode_system
-    AppThemeMode.DARK -> R.string.settings_theme_mode_dark
-    AppThemeMode.LIGHT -> R.string.settings_theme_mode_light
-}
-
-@StringRes
-private fun AppThemeMode.descriptionRes(): Int = when (this) {
-    AppThemeMode.SYSTEM -> R.string.settings_theme_mode_system_desc
-    AppThemeMode.DARK -> R.string.settings_theme_mode_dark_desc
-    AppThemeMode.LIGHT -> R.string.settings_theme_mode_light_desc
 }

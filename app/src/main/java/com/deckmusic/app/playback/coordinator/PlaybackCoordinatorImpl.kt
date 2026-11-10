@@ -128,6 +128,10 @@ class PlaybackCoordinatorImpl @Inject constructor(
         scope.launch {
             val restored = snapshotStorage.loadAndValidate()
             if (restored != null && restored.songs.isNotEmpty()) {
+                if (_state.value.isPlaying || _state.value.status == PlaybackStatus.Playing || _state.value.status == PlaybackStatus.Resolving) {
+                    Log.i(TAG, "[SNAPSHOT_RESTORE] Skipped snapshot restore because playback has already started.")
+                    return@launch
+                }
                 val song = queue.setQueue(restored.songs, restored.currentIndex)
                 queue.setPlayMode(restored.playMode)
                 queue.restoreHistory(restored.shuffleHistory)
@@ -143,7 +147,7 @@ class PlaybackCoordinatorImpl @Inject constructor(
                         durationMs = song?.durationMs ?: 0L,
                     )
                 }
-                Log.i(TAG, "[SNAPSHOT_RESTORE] Restored ${restored.songs.size} items from previous snapshot.")
+                Log.i(TAG, "[SNAPSHOT_RESTORE] Restored ${restored.songs.size} items from previous snapshot (status=Stopped).")
             }
         }
     }
@@ -195,6 +199,27 @@ class PlaybackCoordinatorImpl @Inject constructor(
                 _state.update { it.copy(errorMessage = null, skippedSongsHint = it.skippedSongsHint) }
                 if (targetSong != null) {
                     dispatchPlayPlan(targetSong, caller = "PlayQueue")
+                }
+            }
+
+            is PlaybackIntent.InitQueue -> {
+                // 冷启动静默装填：仅在队列与当前歌曲均为空时初始化现场，绝不自动调用 dispatchPlayPlan 物理起播
+                if (queue.items.isEmpty() && _state.value.currentSong == null) {
+                    val initialTarget = queue.setQueue(intent.queue, intent.startIndex)
+                    _state.update {
+                        it.copy(
+                            status = PlaybackStatus.Stopped,
+                            queue = intent.queue,
+                            currentIndex = intent.startIndex.coerceIn(0, (intent.queue.size - 1).coerceAtLeast(0)),
+                            currentSong = initialTarget,
+                            positionMs = 0L,
+                            durationMs = initialTarget?.durationMs ?: 0L,
+                            errorMessage = null,
+                            skippedSongsHint = null,
+                        )
+                    }
+                    scheduleSnapshotSave()
+                    Log.i(TAG, "[INIT_QUEUE] Successfully initialized queue (${intent.queue.size} songs) at index ${intent.startIndex}, status=Stopped (NO auto-play)")
                 }
             }
 

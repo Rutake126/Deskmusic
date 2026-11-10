@@ -53,11 +53,25 @@ fun chooseColorScheme(
     sdkInt: Int,
     dynamicEnabled: Boolean,
     darkTheme: Boolean,
-    accentColor: Color = AccentColorPreset.GREEN.color,
+    accentColor: Color = AccentColorPreset.ROYAL_BLUE.color,
     context: Context,
 ): ColorScheme {
     if (sdkInt >= Build.VERSION_CODES.S && dynamicEnabled) {
-        return dynamicScheme(context, darkTheme)
+        val scheme = dynamicScheme(context, darkTheme)
+        return if (darkTheme) {
+            scheme
+        } else {
+            scheme.copy(
+                background = Color(0xFFFFFFFF),
+                surface = Color(0xFFFFFFFF),
+                surfaceContainer = Color(0xFFFFFFFF),
+                surfaceContainerLow = Color(0xFFFFFFFF),
+                surfaceContainerLowest = Color(0xFFFFFFFF),
+                surfaceContainerHigh = Color(0xFFFFFFFF),
+                surfaceContainerHighest = Color(0xFFFFFFFF),
+                surfaceTint = Color.Transparent,
+            )
+        }
     }
     return if (darkTheme) {
         darkDeckmusicColorScheme(accentColor)
@@ -75,7 +89,21 @@ fun chooseMonetColorScheme(
     context: Context,
 ): ColorScheme {
     if (sdkInt >= Build.VERSION_CODES.S && monetColorSource == MonetColorSource.WALLPAPER) {
-        return dynamicScheme(context, darkTheme)
+        val scheme = dynamicScheme(context, darkTheme)
+        return if (darkTheme) {
+            scheme
+        } else {
+            scheme.copy(
+                background = Color(0xFFFFFFFF),
+                surface = Color(0xFFFFFFFF),
+                surfaceContainer = Color(0xFFFFFFFF),
+                surfaceContainerLow = Color(0xFFFFFFFF),
+                surfaceContainerLowest = Color(0xFFFFFFFF),
+                surfaceContainerHigh = Color(0xFFFFFFFF),
+                surfaceContainerHighest = Color(0xFFFFFFFF),
+                surfaceTint = Color.Transparent,
+            )
+        }
     }
     val accent = when (monetColorSource) {
         MonetColorSource.SEED,
@@ -117,7 +145,7 @@ private tailrec fun Context.findActivity(): Activity? = when (this) {
 fun DeckmusicTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
     dynamicColor: Boolean = false,
-    accentColor: Color = AccentColorPreset.GREEN.color,
+    accentColor: Color = AccentColorPreset.ROYAL_BLUE.color,
     monetColorSource: MonetColorSource = if (dynamicColor) MonetColorSource.WALLPAPER else MonetColorSource.OFF,
     seedColor: Color = accentColor,
     content: @Composable () -> Unit,
