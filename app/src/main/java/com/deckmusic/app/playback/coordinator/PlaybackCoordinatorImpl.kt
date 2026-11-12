@@ -437,9 +437,13 @@ class PlaybackCoordinatorImpl @Inject constructor(
                 Log.i(TAG, logMsg)
                 try { com.deckmusic.app.util.AppLogCollector.append(TAG, logMsg) } catch (_: Throwable) {}
 
-                // 核心防护：仅当 reason == 0 (MEDIA_ITEM_TRANSITION_REASON_AUTO) 时才作为 Gapless 自然切歌处理；
-                // reason=3 (PLAYLIST_CHANGED) 为 executePlan(setMediaItems) 引起的回调，严禁反向递归触发 dispatchPlayPlan！
-                if (reason != 0) {
+                // 核心防护：
+                // reason=3 (PLAYLIST_CHANGED) 为 executePlan(setMediaItems) 主动装填引起的回调，严禁反向递归触发 dispatchPlayPlan！
+                // reason=0 (AUTO) 为 Gapless 自然播放过渡到下一曲；
+                // reason=1 (SEEK) 为底层或外部（系统通知栏、蓝牙设备、锁屏）发生的媒体项 Seek 跳转；
+                // reason=2 (REPEAT) 为单曲重复；
+                // 仅当 reason 为 PLAYLIST_CHANGED (3) 时直接忽略，避免与 executePlan 形成循环回调。
+                if (reason == androidx.media3.common.Player.MEDIA_ITEM_TRANSITION_REASON_PLAYLIST_CHANGED) {
                     return
                 }
 

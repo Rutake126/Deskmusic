@@ -2,6 +2,53 @@
 
 本文档记录 Deckmusic 项目的更新历史、架构演进与优化内容。
 
+### 2026-11-12 22:15
+- **v0.1.2 版本重大视觉升级与播放体验优化**
+  - **背景风格：新增 220% 模糊背景模式**：
+    - 在设置中心“主题设置”页面中新增“背景风格”分组与“模糊背景”卡片；
+    - 支持将专辑封面进行 220% 级深度模糊化并满屏平铺播放界面；
+    - 采用适度降采样配合双线性插值与无界模糊算法，保证各机型高效流畅渲染；
+    - 叠加环境自适应半透明对比度遮罩（深色 45% 黑色半透，浅色 35% 白色半透），确保歌词、时间轴、播放/暂停控制按钮与歌曲标题清晰可见，绝不影响其它组件和文字显示；
+    - 基础环境色彩渐变底色常驻兜底，新旧歌曲切换期间平滑过渡，无白屏或闪烁。
+  - **封面模式：新增“方形封面”模式**：
+    - 在设置中心“主题设置”中提供“方形封面”独立开关，支持持久化存储；
+    - 开启后，全屏播放器与迷你播放栏统一呈现 1:1 圆角方形专辑封面，集中遵循视觉 Token（全屏 24dp，迷你栏 12dp）；
+    - 关闭时保留原有经典黑胶唱片旋转封面，兼顾复古与现代极简风格。
+  - **动态环境色系统与播放控制器重构**：
+    - 遵循低对比度环境色规范，避免高饱和度荧光色刺眼，自适应生成平滑沉浸式背景与统一前景控件层级；
+    - 统一播放器操作按钮盒尺寸与图标比例，去除实心圆形背景，实现纯粹对称的视觉效果。
+  - **版本构建与发布更新**：
+    - 版本号递增至 v0.1.2 (versionCode = 2)；
+    - 执行 R8 混淆优化与资源压缩，生成正式发布包 Deckmusic-v0.1.2.apk。
+
+---
+
+### 2026-11-11 16:40
+- **修复 QQ 音乐加密 LRC / 纯音乐歌词解密失败并显示十六进制原始密文乱码 Bug（黄霑《倾心》等纯音乐/加密歌曲）**
+  - **根本原因排查与定性**：
+    1. **`QQMusicQrcCodec` 强行 zlib Inflate 导致解密异常吞吐**：QQ 音乐对于纯音乐（如黄霑《倾心》）或特定 LRC 歌词，返回的是通过 3DES 加密的未压缩 Hex 明文（`[00:00:00]此歌曲为没有填词的纯音乐，请您欣赏`）。原有解密代码盲目调用 `qrcInflate` 解压，非压缩数据导致 Inflater 抛出异常并捕获返回 `null`；
+    2. **解密兜底机制泄露 Hex 原始密文**：在 `QQMusicSource.kt` 中，当 `decodeQqLyricPayload` 返回 `null` 时错误触发了 `?: decodedCandidate.takeIf(...)` 兜底，而 `LyricsCleaningUtils.isMeaningfulLyrics` 未对纯 Hex 密文做格式识别，导致一整串 144 字符的原始十六进制密文（`6523D74F...`）被直接当成歌词存入并展示在播放界面；
+  - **核心修复与全链路对齐**：
+    - **`QQMusicQrcCodec.kt` 智能双模解密**：3DES 解密后，优先尝试 zlib 解压（针对 QRC 逐字流）；若解压失败，平滑回退直接按 UTF-8 纯文本解码（剥离尾部 `\0` 填充），完美还原出 `[00:00:00]此歌曲为没有填词的纯音乐，请您欣赏`；
+    - **`LyricsCleaningUtils.kt` 构建密文防御门禁**：对长度 >= 32 的纯十六进制字符串（`ENCRYPTED_HEX_REGEX`）坚决判定为无效歌词行与非真实歌词文本，绝不允许未经解密的密文向 UI 层泄漏；
+    - **自动化回归测试**：在 `LyricsParserTest` 中新增 uncompressed 3DES encrypted LRC 解密用例及原始密文过滤单测，测试 100% 绿灯通过。
+
+---
+
+### 2026-11-11 16:30
+- **彻底根除系统常驻通知栏切歌与 App 界面播放状态不一致 Bug（通知栏播 B 歌但 App 界面停留在 A 歌封面与歌词）**
+  - **根本原因排查与定性**：
+    1. **`MusicService` 中切歌命令越权穿透底层 Player**：在 `MediaSession.Callback.onPlayerCommandRequest` 中，针对 `COMMAND_SEEK_TO_NEXT` 与 `COMMAND_SEEK_TO_PREVIOUS` 返回了 `RESULT_SUCCESS`。按照 Media3 规范，返回 `RESULT_SUCCESS` 会使 MediaSession 越权在底层 ExoPlayer 上直接触发 `seekToNextMediaItem()`。由于 Gapless 滑窗已预载了 B 歌，ExoPlayer 立即切至 B 歌发声，系统媒体通知栏随之刷新为 B 歌；
+    2. **`PlaybackCoordinator` 错误丢弃 SEEK 回调**：底层 ExoPlayer 跳转至 B 歌后，触发回调 `onMediaItemTransition(reason = MEDIA_ITEM_TRANSITION_REASON_SEEK)`（即 `reason = 1`）。原代码粗暴判定 `if (reason != 0) return`，直接把所有非 AUTO(0) 的媒体切换回调一律丢弃，导致 `currentSong` 未被更新，`syncQueueState()` 未被调用，App 内部 UI（MiniPlayer 和 PlayerScreen）死锁在上一首 A 歌的封面和歌词；
+    3. **状态机 Preparing/Resolving 阶段切歌拦截冲突**：在上一首缓冲与准备阶段切歌时，`PlaybackTransitionValidator` 缺乏 `Preparing/Resolving -> Switching/Resolving` 的合法迁移边，导致快速切歌意图被 `[PLAN_REJECT]` 异常拒绝。
+  - **核心修复与全链路对齐**：
+    - **`MusicService.kt` 正规化 Media3 命令接管**：对 `COMMAND_SEEK_TO_NEXT` 与 `COMMAND_SEEK_TO_PREVIOUS` 派发 `coordinator.handleIntent` 后返回 `SessionResult.RESULT_INFO_SKIPPED`，杜绝底层播放器越权与双重切歌竞争；
+    - **`PlaybackCoordinatorImpl.kt` 精准放行媒体过渡**：仅在 `reason == Player.MEDIA_ITEM_TRANSITION_REASON_PLAYLIST_CHANGED` (3) 时防御性跳过，对 `AUTO` (0) 与 `SEEK` (1) 均即时同步 `targetSong`、推进代际、更新 `syncGaplessTransition` 并刷新 UI；
+    - **`PlaybackStatus.kt` 补齐切歌状态合法转移**：允许 `Preparing` 和 `Resolving` 状态平滑过渡至 `Resolving` / `Switching`，保证切歌无论在任何缓冲过渡态下均能 100% 响应并无缝同步；
+    - **自动化回归测试**：在 `PlaybackCoordinatorTest` 与 `PlaybackStateMachineTest` 中新增 `SEEK (reason=1)` 回调同步及过渡态切歌测试用例，全量单测 100% 绿灯通过。
+
+---
+
 ### 2026-11-10 16:30
 - **v0.1.1 版本重大重构与体验升级**: 引入 Prismal 液态玻璃物理折射导航栏、设置中心模块化与设计规范全量重构、账户与音源精简优化、构建工具链升级
   - **Prismal 高保真液态玻璃物理导航栏 (`LiquidGlassBottomBar`)**：

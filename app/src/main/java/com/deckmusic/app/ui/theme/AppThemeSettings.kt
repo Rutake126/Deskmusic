@@ -42,6 +42,8 @@ data class AppThemeSettings(
     val imageSeedColorArgb: Int? = null,
     val lockScreenEnabled: Boolean = true,
     val notificationStyle: NotificationBarStyle = NotificationBarStyle.FULL,
+    val appleMusicStyleCoverEnabled: Boolean = false,
+    val blurredPlayerBackgroundEnabled: Boolean = false,
 ) {
     val dynamicColor: Boolean
         get() = monetColorSource == MonetColorSource.WALLPAPER
@@ -103,6 +105,14 @@ class ThemeSettingsStore(context: Context) {
         update { copy(notificationStyle = style) }
     }
 
+    fun setAppleMusicStyleCoverEnabled(enabled: Boolean) {
+        update { copy(appleMusicStyleCoverEnabled = enabled) }
+    }
+
+    fun setBlurredPlayerBackgroundEnabled(enabled: Boolean) {
+        update { copy(blurredPlayerBackgroundEnabled = enabled) }
+    }
+
     private fun update(transform: AppThemeSettings.() -> AppThemeSettings) {
         val next = _settings.value.transform()
         preferences.edit()
@@ -114,6 +124,8 @@ class ThemeSettingsStore(context: Context) {
             .putInt(KEY_IMAGE_SEED_COLOR, next.imageSeedColorArgb ?: NO_COLOR)
             .putBoolean(KEY_LOCK_SCREEN, next.lockScreenEnabled)
             .putString(KEY_NOTIFICATION_STYLE, next.notificationStyle.name)
+            .putBoolean(KEY_APPLE_MUSIC_STYLE_COVER, next.appleMusicStyleCoverEnabled)
+            .putBoolean(KEY_BLURRED_PLAYER_BACKGROUND, next.blurredPlayerBackgroundEnabled)
             .apply()
         _settings.value = next
     }
@@ -127,6 +139,8 @@ class ThemeSettingsStore(context: Context) {
             .takeUnless { it == NO_COLOR },
         lockScreenEnabled = preferences.getBoolean(KEY_LOCK_SCREEN, true),
         notificationStyle = preferences.enumValue(KEY_NOTIFICATION_STYLE, NotificationBarStyle.FULL),
+        appleMusicStyleCoverEnabled = preferences.getBoolean(KEY_APPLE_MUSIC_STYLE_COVER, false),
+        blurredPlayerBackgroundEnabled = preferences.getBoolean(KEY_BLURRED_PLAYER_BACKGROUND, false),
     )
 
     private fun readMonetSource(): MonetColorSource {
@@ -164,6 +178,8 @@ class ThemeSettingsStore(context: Context) {
         const val KEY_IMAGE_SEED_COLOR = "image_seed_color"
         const val KEY_LOCK_SCREEN = "lock_screen"
         const val KEY_NOTIFICATION_STYLE = "notification_style"
+        const val KEY_APPLE_MUSIC_STYLE_COVER = "apple_music_style_cover"
+        const val KEY_BLURRED_PLAYER_BACKGROUND = "blurred_player_background_enabled"
         const val NO_COLOR = 0
     }
 }

@@ -14,8 +14,8 @@ android {
         applicationId = "com.deckmusic.app"
         minSdk = 26
         targetSdk = 34
-        versionCode = 1
-        versionName = "0.1.1"
+        versionCode = 2
+        versionName = "0.1.2"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables.useSupportLibrary = true
@@ -65,7 +65,11 @@ android {
         unitTests.isReturnDefaultValues = true
         unitTests.all { test ->
             test.useJUnitPlatform()
-            test.jvmArgs("-Xmx2048m")
+            test.jvmArgs(
+                "-Xmx2048m",
+                "--add-opens=java.base/java.lang=ALL-UNNAMED",
+                "-Djdk.attach.allowAttachSelf=true"
+            )
         }
     }
 }

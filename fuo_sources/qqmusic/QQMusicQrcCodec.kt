@@ -27,7 +27,15 @@ internal fun decryptQqQrc(encrypted: String): String? = runCatching {
         output.copyInto(plain, destinationOffset = offset)
         offset += 8
     }
-    qrcInflate(plain)?.decodeToString()
+    val inflated = qrcInflate(plain)?.decodeToString()
+    if (!inflated.isNullOrBlank() && !inflated.contains('\uFFFD')) {
+        return@runCatching inflated
+    }
+    val directText = plain.decodeToString().trimEnd('\u0000', '\r', '\n', ' ')
+    if (!directText.contains('\uFFFD') && (directText.startsWith('[') || directText.startsWith('<')) && directText.contains(']')) {
+        return@runCatching directText
+    }
+    null
 }.getOrNull()
 
 internal fun normalizeQqLyricText(raw: String): String {

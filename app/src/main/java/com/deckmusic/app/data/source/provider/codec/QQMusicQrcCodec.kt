@@ -43,7 +43,21 @@ object QQMusicQrcCodec {
             output.copyInto(plain, destinationOffset = offset)
             offset += 8
         }
-        qrcInflate(plain)?.decodeToString()
+        // 优先尝试作为经过 zlib 压缩的 QRC 解压
+        val inflated = qrcInflate(plain)?.decodeToString()
+        if (!inflated.isNullOrBlank() && !inflated.contains('\uFFFD')) {
+            return@runCatching inflated
+        }
+
+        // 若不是 zlib 压缩包，检查是否为以 '[' 或 '<?xml' 开头的直接歌词文本（如纯音乐或普通 LRC）
+        val directText = plain.decodeToString().trimEnd('\u0000', '\r', '\n', ' ')
+        if (!directText.contains('\uFFFD') &&
+            (directText.startsWith('[') || directText.startsWith('<')) &&
+            LyricsCleaningUtils.isMeaningfulLyrics(directText)
+        ) {
+            return@runCatching directText
+        }
+        null
     }.getOrNull()
 
     private fun normalizeQqLyricText(raw: String): String {

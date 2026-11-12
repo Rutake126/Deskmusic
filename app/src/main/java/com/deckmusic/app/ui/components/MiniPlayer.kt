@@ -72,7 +72,7 @@ import com.styropyr0.prismal.PrismalBackdrop
 import com.styropyr0.prismal.depth.PrismalDepthShadow
 import com.styropyr0.prismal.drawPrismalGlass
 import com.styropyr0.prismal.effects.applyPrismalGlassEffects
-import com.styropyr0.prismal.shapes.PrismalCapsule
+import com.styropyr0.prismal.shapes.PrismalRoundedRectangle
 import com.styropyr0.prismal.sources.emptyGlassSource
 import com.styropyr0.prismal.specular.PrismalSpecular
 import kotlinx.coroutines.Dispatchers
@@ -81,9 +81,10 @@ import kotlinx.coroutines.withContext
 /**
  * 迷你播放器。悬浮在底部导航之上，覆盖在主内容屏之上（Req 7.1）。
  *
- * 外观升级为与底部导航栏同款的 iOS 级 PrismalAGSL 液态玻璃胶囊体（PrismalCapsule）：
+ * 外观升级为与底部导航栏同款的 iOS 级 PrismalAGSL 液态玻璃圆角长方形（PrismalRoundedRectangle）：
  * - 长度与底部导航栏严格一致（两端水平外边距 20dp）；
- * - 紧凑型胶囊高度（56dp），保证视觉体积轻盈舒展，看起来绝不比导航栏（64dp）大；
+ * - 舒展通透的标准圆角长方形高度（64dp / 平板 72dp，由 bottom_player_height 驱动），视觉体积饱满大气；
+ * - 封面（42dp）与底部进度条预留充足纵向间距，彻底消除视觉拥挤与重叠；
  * - 采用真实光学模拟：凸透镜折射、SDF 边缘流光高光（PrismalSpecular）与通透磨砂底座；
  * - 融入微弱的专辑动态强调色（8%~12%），通透灵动且杜绝死白；
  * - 避坑指南：禁用 depthInset（防止黑色圆洞），禁用 BlendMode.Plus（防止白雾）。
@@ -98,6 +99,7 @@ fun MiniPlayer(
     onNext: () -> Unit,
     modifier: Modifier = Modifier,
     backdrop: PrismalBackdrop = emptyGlassSource(),
+    appleMusicStyleCoverEnabled: Boolean = false,
 ) {
     AnimatedVisibility(
         visible = !state.isFullPlayerExpanded,
@@ -129,6 +131,7 @@ fun MiniPlayer(
             onPlayPauseToggle = onPlayPauseToggle,
             onNext = onNext,
             backdrop = backdrop,
+            appleMusicStyleCoverEnabled = appleMusicStyleCoverEnabled,
         )
     }
 }
@@ -143,6 +146,7 @@ private fun MiniPlayerContent(
     onPlayPauseToggle: () -> Unit,
     onNext: () -> Unit,
     backdrop: PrismalBackdrop,
+    appleMusicStyleCoverEnabled: Boolean = false,
 ) {
     val isLightTheme = !isSystemInDarkTheme()
     val density = LocalDensity.current
@@ -188,15 +192,18 @@ private fun MiniPlayerContent(
         }
     }
 
-    // MiniPlayer 胶囊容器：水平 padding 20dp 与导航栏严格对齐，高度 56dp 比导航栏（64dp）更紧凑小巧
+    val playerHeight = dimensionResource(id = R.dimen.bottom_player_height)
+    val miniPlayerShape = remember { PrismalRoundedRectangle(16.dp) }
+
+    // MiniPlayer 圆角长方形容器：水平 padding 20dp 与导航栏严格对齐，高度由 bottom_player_height 驱动（64dp / 平板 72dp）
     Box(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 20.dp, vertical = 4.dp)
-            .height(56.dp)
+            .height(playerHeight)
             .drawPrismalGlass(
                 backdrop = backdrop,
-                shape = { PrismalCapsule() },
+                shape = { miniPlayerShape },
                 specular = { PrismalSpecular.Ambient.copy(alpha = 0.85f) },
                 effects = {
                     applyPrismalGlassEffects(
@@ -225,13 +232,14 @@ private fun MiniPlayerContent(
                     }
                 },
             )
-            .border(1.dp, crystalRimBrush, PrismalCapsule()),
+            .border(1.dp, crystalRimBrush, miniPlayerShape)
+            .clip(miniPlayerShape),
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier
                 .fillMaxSize()
-                .padding(start = 8.dp, end = 6.dp, bottom = 2.dp),
+                .padding(start = 12.dp, end = 8.dp, top = 2.dp, bottom = 6.dp),
         ) {
             // ===== 绿色区域：封面 + 歌名 + 艺术家，整块点击展开详情（无涟漪反馈） =====
             val interactionSource = remember { MutableInteractionSource() }
@@ -249,11 +257,12 @@ private fun MiniPlayerContent(
                     )
                     .padding(vertical = 4.dp),
             ) {
-                // 紧凑 40dp 圆形黑胶/封面，留白精致
-                val thumbnailSize = 40.dp
+                // 紧凑 42dp 黑胶/封面，与底端进度条保留充足间距
+                val thumbnailSize = 42.dp
                 MiniPlayerThumbnail(
                     albumArtUri = albumArtUri,
                     size = thumbnailSize,
+                    appleMusicStyleCoverEnabled = appleMusicStyleCoverEnabled,
                 )
 
                 val song = state.currentSong
@@ -319,7 +328,7 @@ private fun MiniPlayerContent(
             }
         }
 
-        // 底部嵌入式极细进度条
+        // 底部嵌入式极细进度条，与封面及内容留出充裕的呼吸距离，避免挤压重叠
         MiniPlayerProgressBar(
             progressMs = state.progressMs,
             durationMs = state.durationMs,
@@ -329,7 +338,7 @@ private fun MiniPlayerContent(
             onSeek = onSeek,
             modifier = Modifier
                 .align(Alignment.BottomCenter)
-                .padding(horizontal = 22.dp, vertical = 2.dp),
+                .padding(start = 24.dp, end = 24.dp, bottom = 3.dp),
         )
     }
 }
@@ -354,7 +363,7 @@ private fun MiniPlayerProgressBar(
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .height(10.dp)
+            .height(6.dp)
             .pointerInput(durationMs, progressMs) {
                 if (durationMs <= 0L) return@pointerInput
                 detectDragGestures(
@@ -476,15 +485,22 @@ private fun MiniPlayerThumbnail(
     albumArtUri: Uri?,
     size: Dp,
     modifier: Modifier = Modifier,
+    appleMusicStyleCoverEnabled: Boolean = false,
 ) {
     val placeholderBg = PlayerCoverPlaceholderBackground
     val placeholderFg = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = PlayerCoverPlaceholderIconAlpha)
-    val thumbnailShape = CircleShape
+    val thumbnailShape = if (appleMusicStyleCoverEnabled) {
+        RoundedCornerShape(AlbumArtShapeTokens.MiniPlayerCornerRadius)
+    } else {
+        CircleShape
+    }
+
     if (albumArtUri == null) {
         FallbackThumbnail(
             size = size,
             background = placeholderBg,
             foreground = placeholderFg,
+            shape = thumbnailShape,
             modifier = modifier,
         )
     } else {
@@ -503,10 +519,20 @@ private fun MiniPlayerThumbnail(
                     .fillMaxSize()
                     .clip(thumbnailShape),
                 loading = {
-                    FallbackThumbnail(size = size, background = placeholderBg, foreground = placeholderFg)
+                    FallbackThumbnail(
+                        size = size,
+                        background = placeholderBg,
+                        foreground = placeholderFg,
+                        shape = thumbnailShape,
+                    )
                 },
                 error = {
-                    FallbackThumbnail(size = size, background = placeholderBg, foreground = placeholderFg)
+                    FallbackThumbnail(
+                        size = size,
+                        background = placeholderBg,
+                        foreground = placeholderFg,
+                        shape = thumbnailShape,
+                    )
                 },
             )
         }
@@ -518,12 +544,13 @@ private fun FallbackThumbnail(
     size: Dp,
     background: androidx.compose.ui.graphics.Color,
     foreground: androidx.compose.ui.graphics.Color,
+    shape: androidx.compose.ui.graphics.Shape = CircleShape,
     modifier: Modifier = Modifier,
 ) {
     Box(
         modifier = modifier
             .size(size)
-            .clip(CircleShape)
+            .clip(shape)
             .background(background),
         contentAlignment = Alignment.Center,
     ) {

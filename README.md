@@ -14,13 +14,14 @@ Deckmusic 是一款现代风格的 Android 本地音乐播放器，使用 Kotlin
 - **本地音乐库扫描**：支持歌曲、专辑、文件夹、艺术家等分类浏览与快速定位。
 - **Prismal 液态玻璃交互**：底部导航栏采用高保真液态玻璃折射材质，具备物理阻尼拖拽与高光动态反馈。
 - **沉浸式播放体验**：迷你播放器与全屏播放器无缝联动，支持黑胶唱片旋转封面、播放进度精准控制、睡眠定时与波形交互。
+- **多样化封面与背景模式**：全屏播放器与迷你播放栏支持经典黑胶唱片与 1:1 圆角方形封面自由切换；背景风格新增 220% 级深度高斯模糊背景模式与低对比度沉浸式环境渐变，并配有自适应前景对比度保护层。
 - **歌词同步与匹配**：支持本地歌词解析、LRCLIB 开放数据库与 QQ 音乐平台在线同步歌词。
 - **全新模块化设置中心**：二级分类卡片式设计；规范组件 `DeskSwitch` 解决原生开关跳变缺陷（默认优雅灰色，开启对齐科技蓝）；QQ 音乐登录账号直观显示。
 - **个性化视觉体系**：支持浅色/深色主题、强调色自定义、Material You / Monet 动态取色、锁屏控制及系统通知栏样式自适应。
 
 ## 下载体验
 
-- 可以在 GitHub 的 [Releases 发行页面](https://github.com/Rutake126/Deskmusic/releases) 下载最新发布的开箱即用安装包：[`Deckmusic-v0.1.1.apk`](https://github.com/Rutake126/Deskmusic/releases/latest)。
+- 可以在 GitHub 的 [Releases 发行页面](https://github.com/Rutake126/Deskmusic/releases) 下载最新发布的开箱即用安装包：[`Deckmusic-v0.1.2.apk`](https://github.com/Rutake126/Deskmusic/releases/latest)。
 - 最低兼容：Android 8.0 (API 26) 及以上版本。
 
 ## 构建与打包

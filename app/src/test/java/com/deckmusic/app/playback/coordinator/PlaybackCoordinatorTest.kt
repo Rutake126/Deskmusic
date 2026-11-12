@@ -385,6 +385,26 @@ class PlaybackCoordinatorTest {
     }
 
     @Test
+    fun `seek TrackTransitioned reason 1 updates currentSong to target song`() = runTest(testDispatcher) {
+        val coordinator = createCoordinator()
+        val songs = listOf(createSong(1), createSong(2))
+        coordinator.handleIntent(PlaybackIntent.PlayQueue(songs, 0))
+        advanceUntilIdle()
+
+        // 模拟 ExoPlayer 收到系统通知栏 / 外部指令 seek 切换到第 2 首 (reason = 1)
+        engineEvents.emit(
+            PlaybackEvent.TrackTransitioned(
+                mediaId = "2",
+                reason = androidx.media3.common.Player.MEDIA_ITEM_TRANSITION_REASON_SEEK,
+            )
+        )
+        advanceUntilIdle()
+
+        // currentSong 必须更新为第 2 首，彻底杜绝系统通知栏在播 B 歌而 App 界面停留在 A 歌的 Bug
+        assertEquals(2L, coordinator.state.value.currentSong?.id)
+    }
+
+    @Test
     fun `rapid active switching A to B to C to D only leaves D current song and rejects stale positions`() = runTest(testDispatcher) {
         val coordinator = createCoordinator()
         val songs = (1L..4L).map { createSong(it) }

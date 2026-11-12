@@ -2,6 +2,7 @@ package com.deckmusic.app.ui.player
 
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
@@ -9,7 +10,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 
 /**
- * 播放器全屏界面的动态色彩主题模型。
+ * 播放器全屏界面的动态色彩主题模型（遵循 Apple Music 受控低对比度环境色规范）。
  *
  * 统一管理背景微渐变、环境光、三级文字颜色、进度条、播放按钮与控制图标颜色，
  * 避免在 UI 组件中写死颜色，并支持新旧歌曲切换时的平滑色值过渡。
@@ -31,54 +32,66 @@ data class PlayerDynamicTheme(
     val playButtonContainer: Color,
     val playButtonIcon: Color,
     val isDark: Boolean,
+    val backgroundScrim: Color = Color.Black.copy(alpha = 0.35f),
+    val statusBarColor: Color = Color.Transparent,
+    val navigationBarColor: Color = Color.Transparent,
+    val contentContrast: Float = 1.0f,
 ) {
     companion object {
         val Default = PlayerDynamicTheme(
             backgroundTop = Color(0xFFEFF1F4),       // Light gray top
             backgroundBottom = Color(0xFFF0F2F5),    // Light gray bottom
-            ambientGlow = Color(0xFF2563EB).copy(alpha = 0.16f), // Vibrant Royal blue glow
+            ambientGlow = Color(0xFF2563EB).copy(alpha = 0.10f), // Soft ambient glow
             surface = Color(0xFFFFFFFF),             // Pure white card
             accent = Color(0xFF2563EB),              // Royal blue
             onAccent = Color.White,
             textPrimary = Color(0xFF111827),         // Deep black
-            textSecondary = Color(0xFF6B7280),       // Medium gray
-            textTertiary = Color(0xFF9CA3AF),
+            textSecondary = Color(0xFF111827).copy(alpha = 0.72f),
+            textTertiary = Color(0xFF111827).copy(alpha = 0.45f),
             controlTint = Color(0xFF111827),
-            progressTrack = Color(0xFF111827).copy(alpha = 0.12f),
-            progressActive = Color(0xFF2563EB),      // Royal blue
-            playButtonContainer = Color(0xFF2563EB), // Royal blue
+            progressTrack = Color(0xFF111827).copy(alpha = 0.28f),
+            progressActive = Color(0xFF2563EB),
+            playButtonContainer = Color(0xFF2563EB),
             playButtonIcon = Color.White,
             isDark = false,
+            backgroundScrim = Color.White.copy(alpha = 0.35f),
+            statusBarColor = Color.Transparent,
+            navigationBarColor = Color.Transparent,
+            contentContrast = 1.0f,
         )
 
         val DarkDefault = PlayerDynamicTheme(
-            backgroundTop = Color(0xFF161F2E),       // Deep slate charcoal
-            backgroundBottom = Color(0xFF0B0F17),    // High contrast night
-            ambientGlow = Color(0xFF3B82F6).copy(alpha = 0.20f),
-            surface = Color(0xFF161F2E),
-            accent = Color(0xFF3B82F6),              // Luminous royal blue
+            backgroundTop = Color(0xFF1E242B),       // Restrained dark slate slate
+            backgroundBottom = Color(0xFF12171E),    // Harmonious subtle gradient bottom
+            ambientGlow = Color(0xFF3B82F6).copy(alpha = 0.10f),
+            surface = Color(0xFF1E242B),
+            accent = Color(0xFF3B82F6),              // Luminous accent
             onAccent = Color.White,
-            textPrimary = Color(0xFFF8FAFC),
-            textSecondary = Color(0xFF94A3B8),
-            textTertiary = Color(0xFF64748B),
-            controlTint = Color(0xFFF8FAFC),
-            progressTrack = Color.White.copy(alpha = 0.18f),
-            progressActive = Color(0xFF3B82F6),
-            playButtonContainer = Color(0xFF3B82F6),
-            playButtonIcon = Color.White,
+            textPrimary = Color.White,
+            textSecondary = Color.White.copy(alpha = 0.72f),
+            textTertiary = Color.White.copy(alpha = 0.45f),
+            controlTint = Color.White,
+            progressTrack = Color.White.copy(alpha = 0.28f),
+            progressActive = Color.White,
+            playButtonContainer = Color.White,
+            playButtonIcon = Color(0xFF171D18),
             isDark = true,
+            backgroundScrim = Color.Black.copy(alpha = 0.35f),
+            statusBarColor = Color.Transparent,
+            navigationBarColor = Color.Transparent,
+            contentContrast = 1.0f,
         )
     }
 }
 
 /**
- * 对 [PlayerDynamicTheme] 的所有颜色属性应用平滑过渡动画 (默认 400ms)，
+ * 对 [PlayerDynamicTheme] 的所有颜色属性应用平滑过渡动画 (默认 420ms，推荐 360~460ms 区间)，
  * 确保切歌或主题变化时不发生突兀跳色或闪屏。
  */
 @Composable
 fun animatePlayerDynamicTheme(
     targetTheme: PlayerDynamicTheme,
-    durationMillis: Int = 400,
+    durationMillis: Int = 420,
 ): PlayerDynamicTheme {
     val animSpec = tween<Color>(
         durationMillis = durationMillis,
@@ -169,6 +182,30 @@ fun animatePlayerDynamicTheme(
         label = "animPlayButtonIcon",
     ).value
 
+    val animatedBackgroundScrim = animateColorAsState(
+        targetValue = targetTheme.backgroundScrim,
+        animationSpec = animSpec,
+        label = "animBackgroundScrim",
+    ).value
+
+    val animatedStatusBarColor = animateColorAsState(
+        targetValue = targetTheme.statusBarColor,
+        animationSpec = animSpec,
+        label = "animStatusBarColor",
+    ).value
+
+    val animatedNavigationBarColor = animateColorAsState(
+        targetValue = targetTheme.navigationBarColor,
+        animationSpec = animSpec,
+        label = "animNavigationBarColor",
+    ).value
+
+    val animatedContentContrast = animateFloatAsState(
+        targetValue = targetTheme.contentContrast,
+        animationSpec = tween(durationMillis = durationMillis, easing = FastOutSlowInEasing),
+        label = "animContentContrast",
+    ).value
+
     return PlayerDynamicTheme(
         backgroundTop = animatedBgTop,
         backgroundBottom = animatedBgBottom,
@@ -185,5 +222,9 @@ fun animatePlayerDynamicTheme(
         playButtonContainer = animatedPlayButtonContainer,
         playButtonIcon = animatedPlayButtonIcon,
         isDark = animatedBgTop.luminance() <= 0.5f,
+        backgroundScrim = animatedBackgroundScrim,
+        statusBarColor = animatedStatusBarColor,
+        navigationBarColor = animatedNavigationBarColor,
+        contentContrast = animatedContentContrast,
     )
 }

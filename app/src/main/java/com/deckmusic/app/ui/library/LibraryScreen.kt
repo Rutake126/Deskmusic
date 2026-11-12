@@ -284,7 +284,7 @@ fun LibraryScreen(
                 onSearch = { query ->
                     val clean = query.trim()
                     viewModel.onSearchQueryChange(clean)
-                    viewModel.triggerOnlineSearch(clean)
+                    viewModel.triggerOnlineSearch(clean, force = true)
                 },
                 isSearchActive = true,
                 focusRequester = searchFocusRequester,
@@ -301,7 +301,7 @@ fun LibraryScreen(
                     recentSearches = recentSearches,
                     onRecentClick = { query ->
                         viewModel.onSearchQueryChange(query)
-                        viewModel.triggerOnlineSearch(query)
+                        viewModel.triggerOnlineSearch(query, force = true)
                     },
                 )
             }
@@ -311,7 +311,6 @@ fun LibraryScreen(
                 localCount = localSearchResults.size,
                 onlineResults = state.onlineSearchResults,
                 onSelectFilter = viewModel::setOnlineSourceFilter,
-                selectedColor = Color(0xFF0455E5),
                 modifier = Modifier.fillMaxWidth(),
             )
 
@@ -1756,9 +1755,9 @@ private fun SourceFilterButtonGroup(
     onlineResults: List<Song>,
     onSelectFilter: (OnlineSourceFilter) -> Unit,
     modifier: Modifier = Modifier,
-    selectedColor: Color = Color(0xFF0455E5),
 ) {
     val filters = remember { OnlineSourceFilter.values().toList() }
+
     AppSingleChoiceTextButtonGroup(
         items = filters,
         selectedItem = selectedFilter,
@@ -1771,7 +1770,8 @@ private fun SourceFilterButtonGroup(
             }
             if (count > 0) "${filter.displayName} ($count)" else filter.displayName
         },
-        selectedColor = selectedColor,
+        selectedColor = Color(0xFF0455E5),
+        selectedContentColor = Color.White,
         fillMaxWidthEvenly = false,
         scrollable = true,
         modifier = modifier,

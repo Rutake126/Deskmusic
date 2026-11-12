@@ -20,6 +20,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.isActive
 import com.deckmusic.app.data.source.OnlineMusicService
 
 /**
@@ -43,6 +44,7 @@ class LibraryViewModel @Inject constructor(
     private val _state = MutableStateFlow(LibraryUiState())
     private val searchInput = MutableStateFlow("")
     private var onlineSearchJob: Job? = null
+    private var currentSearchingQuery: String? = null
 
     /** UI 收集的只读状态流（Req 13.1）。 */
     val state: StateFlow<LibraryUiState> = _state.asStateFlow()
@@ -82,16 +84,32 @@ class LibraryViewModel @Inject constructor(
         }
     }
 
-    fun triggerOnlineSearch(query: String) {
-        onlineSearchJob?.cancel()
-        if (query.isBlank()) {
+    fun triggerOnlineSearch(query: String, force: Boolean = false) {
+        val clean = query.trim()
+        if (clean.isBlank()) {
+            onlineSearchJob?.cancel()
+            currentSearchingQuery = null
             _state.update { it.copy(onlineSearchResults = emptyList(), isSearchingOnline = false) }
             return
         }
+
+        // 核心保护：若当前已有针对完全相同关键词且正在进行的任务，非强制重试则不打断
+        if (!force && clean == currentSearchingQuery && onlineSearchJob?.isActive == true) {
+            return
+        }
+
+        onlineSearchJob?.cancel()
+        currentSearchingQuery = clean
         onlineSearchJob = viewModelScope.launch {
             _state.update { it.copy(isSearchingOnline = true) }
-            val onlineResults = onlineMusicService.searchOnlineMusic(query)
-            _state.update { it.copy(onlineSearchResults = onlineResults, isSearchingOnline = false) }
+            val onlineResults = onlineMusicService.searchOnlineMusic(clean) { partialList ->
+                if (coroutineContext.isActive && clean == currentSearchingQuery) {
+                    _state.update { it.copy(onlineSearchResults = partialList) }
+                }
+            }
+            if (coroutineContext.isActive && clean == currentSearchingQuery) {
+                _state.update { it.copy(onlineSearchResults = onlineResults, isSearchingOnline = false) }
+            }
         }
     }
 

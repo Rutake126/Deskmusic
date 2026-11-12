@@ -30,6 +30,52 @@ class LyricsParserTest {
         assertTrue(LyricsParser.hasTimedLyrics(lrc))
     }
 
+    @OptIn(ExperimentalUnsignedTypes::class)
+    @Test
+    fun `decodeQqLyricPayload correctly decrypts 3DES encrypted uncompressed LRC`() {
+        val originalLyric = "[00:00:00]此歌曲为没有填词的纯音乐，请您欣赏"
+        val plainBytes = originalLyric.toByteArray(Charsets.UTF_8)
+        val paddedSize = if (plainBytes.size % 8 == 0) plainBytes.size else plainBytes.size + (8 - plainBytes.size % 8)
+        val paddedBytes = ByteArray(paddedSize)
+        plainBytes.copyInto(paddedBytes)
+
+        val key = "!@#)(*$%123ZXC!@!@#)(NHL".encodeToByteArray()
+        val schedule = Array(3) { Array(16) { UByteArray(6) } }
+        com.deckmusic.app.data.source.provider.codec.QQMusicQrcDes.tripleDESKeySetup(
+            key, schedule, com.deckmusic.app.data.source.provider.codec.QQMusicQrcDes.ENCRYPT
+        )
+
+        val cipherBytes = ByteArray(paddedSize)
+        val block = ByteArray(8)
+        var offset = 0
+        while (offset < paddedSize) {
+            com.deckmusic.app.data.source.provider.codec.QQMusicQrcDes.tripleDESCrypt(
+                paddedBytes.copyOfRange(offset, offset + 8), block, schedule
+            )
+            block.copyInto(cipherBytes, destinationOffset = offset)
+            offset += 8
+        }
+        val encryptedHex = cipherBytes.joinToString("") { "%02X".format(it) }
+
+        val decoded = com.deckmusic.app.data.source.provider.codec.QQMusicQrcCodec.decodeQqLyricPayload(encryptedHex)
+        org.junit.jupiter.api.Assertions.assertNotNull(decoded)
+        assertEquals(originalLyric, decoded)
+    }
+
+    @Test
+    fun `decodeQqLyricPayload rejects invalid hex and does not leak ciphertext`() {
+        val corruptedHex = "6523D74F97F5819307F22C086407DEFA7AD0701318A77B0EBB14AA766102FF88EAD2D3516B2E3E469C3AC06108BB991BBA2DE81BBC31D9CFBE9E5AC8178D67ED4535"
+        val decoded = com.deckmusic.app.data.source.provider.codec.QQMusicQrcCodec.decodeQqLyricPayload(corruptedHex)
+        org.junit.jupiter.api.Assertions.assertNull(decoded)
+    }
+
+    @Test
+    fun `LyricsCleaningUtils correctly rejects raw unencrypted hex ciphertext`() {
+        val hex = "6523D74F97F58193307F22C086407DEFA77AD0701318A77B0EBB14AA766102FF88EAD2D3516B2E3E469C3AC06108BB991BBA2DE81BBC31D9CFBE9E5AC8178D67ED45356B838CE5A0"
+        assertFalse(com.deckmusic.app.data.lyrics.parser.LyricsCleaningUtils.isCleanLyricLine(hex))
+        assertFalse(com.deckmusic.app.data.lyrics.parser.LyricsCleaningUtils.isMeaningfulLyrics(hex))
+    }
+
     @Test
     fun `parse QRC with word timestamps into clean text and correct timeMs`() {
         val qrc = """

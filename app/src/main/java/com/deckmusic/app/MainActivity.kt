@@ -65,6 +65,8 @@ class MainActivity : ComponentActivity() {
                     onImageSeedColorChange = themeSettingsStore::setImageSeedColor,
                     onLockScreenEnabledChange = themeSettingsStore::setLockScreenEnabled,
                     onNotificationStyleChange = themeSettingsStore::setNotificationStyle,
+                    onAppleMusicStyleCoverChange = themeSettingsStore::setAppleMusicStyleCoverEnabled,
+                    onBlurredPlayerBackgroundChange = themeSettingsStore::setBlurredPlayerBackgroundEnabled,
                 )
             }
         }

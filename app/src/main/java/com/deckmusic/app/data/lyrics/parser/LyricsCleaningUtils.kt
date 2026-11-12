@@ -23,6 +23,7 @@ object LyricsCleaningUtils {
     private val CIP_GARBAGE_REGEX = Regex("""^%CIP.*""", RegexOption.IGNORE_CASE)
     private val BASE64_CHAR_REGEX = Regex("""^[A-Za-z0-9+/=\r\n\s]+$""")
     private val CJK_REGEX = Regex("""[\u4e00-\u9fa5]""")
+    private val ENCRYPTED_HEX_REGEX = Regex("""^[0-9A-Fa-f]{32,}$""")
 
     /**
      * 判断接口返回的原始歌词载荷是否有效（排除 0, null, 空白及无意义占位）
@@ -38,7 +39,7 @@ object LyricsCleaningUtils {
     }
 
     /**
-     * 判断单行歌词文本是否为有效可展示内容
+     * 判断单行歌词文本是否为有效可展示内容（严格排除未解密的 Hex 密文、CIP 垃圾字符等）
      */
     fun isCleanLyricLine(text: String): Boolean {
         val trimmed = text.trim()
@@ -46,17 +47,25 @@ object LyricsCleaningUtils {
         val lower = trimmed.lowercase()
         if (lower in INVALID_STRINGS) return false
         if (trimmed.startsWith("%CIP", ignoreCase = true)) return false
+        // 排除未解密的超长 Hex 密文
+        if (ENCRYPTED_HEX_REGEX.matches(trimmed)) return false
+        // 排除包含乱码替换字符 \uFFFD 或不可见控制字符的行
+        if (trimmed.contains('\uFFFD')) return false
+        val controlCharCount = trimmed.count { it.code in 0..8 || it.code in 14..31 }
+        if (controlCharCount > 0) return false
         // 单个标点符号或纯等号/下划线过滤
         if (trimmed.length <= 2 && trimmed.all { !it.isLetterOrDigit() }) return false
         return true
     }
 
     /**
-     * 判断一段完整歌词内容是否具有实际意义（至少包含一条干净歌词行）
+     * 判断一段完整歌词内容是否具有实际意义（至少包含一条干净歌词行，且自身绝不能是纯 Hex 密文）
      */
     fun isMeaningfulLyrics(content: String?): Boolean {
         if (!isValidLyricPayload(content)) return false
-        val lines = content!!.lineSequence()
+        val trimmedAll = content!!.trim()
+        if (ENCRYPTED_HEX_REGEX.matches(trimmedAll)) return false
+        val lines = content.lineSequence()
             .map { it.trim() }
             .filter { it.isNotBlank() && !it.startsWith('[') && !it.startsWith('{') }
             .toList()

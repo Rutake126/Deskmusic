@@ -7,6 +7,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
+import java.util.Collections
 import org.json.JSONObject
 import java.io.BufferedReader
 import java.io.InputStreamReader
@@ -98,7 +101,10 @@ class OnlineMusicService @Inject constructor(
         return score
     }
 
-    suspend fun searchOnlineMusic(keyword: String): List<Song> = withContext(Dispatchers.IO) {
+    suspend fun searchOnlineMusic(
+        keyword: String,
+        onProgressUpdate: ((List<Song>) -> Unit)? = null,
+    ): List<Song> = withContext(Dispatchers.IO) {
         val cleanKeyword = keyword.trim()
         if (cleanKeyword.isEmpty()) return@withContext emptyList()
         val startTime = System.currentTimeMillis()
@@ -107,49 +113,83 @@ class OnlineMusicService @Inject constructor(
             Log.d(TAG, "[OnlineSearch] keyword=$cleanKeyword, timestamp=$startTime")
         }
 
-        val allResults = mutableListOf<Song>()
+        val allResults = Collections.synchronizedList(mutableListOf<Song>())
+
+        val notifyProgress = {
+            if (onProgressUpdate != null) {
+                val currentSnapshot = synchronized(allResults) { allResults.toList() }
+                if (currentSnapshot.isNotEmpty()) {
+                    val filtered = processAndSortSongs(currentSnapshot, cleanKeyword)
+                    onProgressUpdate(filtered)
+                }
+            }
+        }
 
         coroutineScope {
-            // 1. 网易云音乐 (WY)
-            val neteaseDeferred = async {
-                searchNetEase(cleanKeyword)
+            // 1. 网易云音乐 (WY) - 极速主力音源（双重兜底：HTTP Web 搜索 + NeteaseSource 客户端）
+            launch {
+                val list = withTimeoutOrNull(3500L) {
+                    val r = runCatching { searchNetEase(cleanKeyword) }.getOrDefault(emptyList())
+                    if (r.isNotEmpty()) r else runCatching { providerManager.netease.search(cleanKeyword) }.getOrDefault(emptyList())
+                }.orEmpty()
+                if (list.isNotEmpty()) {
+                    allResults.addAll(list)
+                    notifyProgress()
+                }
             }
 
-            // 2. QQ 音乐 (TX)
-            val qqDeferred = async {
-                runCatching { providerManager.qqMusic.search(cleanKeyword) }.getOrDefault(emptyList())
+            // 2. QQ 音乐 (TX) - 极速主力音源
+            launch {
+                val list = withTimeoutOrNull(3500L) {
+                    runCatching { providerManager.qqMusic.search(cleanKeyword) }.getOrDefault(emptyList())
+                }.orEmpty()
+                if (list.isNotEmpty()) {
+                    allResults.addAll(list)
+                    notifyProgress()
+                }
             }
 
             // 3. 哔哩哔哩 (Bilibili)
-            val bilibiliDeferred = async {
-                runCatching { providerManager.bilibili.search(cleanKeyword) }.getOrDefault(emptyList())
+            launch {
+                val list = withTimeoutOrNull(3500L) {
+                    runCatching { providerManager.bilibili.search(cleanKeyword) }.getOrDefault(emptyList())
+                }.orEmpty()
+                if (list.isNotEmpty()) {
+                    allResults.addAll(list)
+                    notifyProgress()
+                }
             }
 
-            // 4. YouTube (YTMusic)
-            val youtubeDeferred = async {
-                runCatching { providerManager.youtube.search(cleanKeyword) }.getOrDefault(emptyList())
+            // 4. YouTube (YTMusic) - 境外音源加设 2.5s 极短保护超时，防止国内无翻墙环境时 TCP SYN 静默挂起 20 秒
+            launch {
+                val list = withTimeoutOrNull(2500L) {
+                    runCatching { providerManager.youtube.search(cleanKeyword) }.getOrDefault(emptyList())
+                }.orEmpty()
+                if (list.isNotEmpty()) {
+                    allResults.addAll(list)
+                    notifyProgress()
+                }
             }
-
-            val neteaseList = neteaseDeferred.await()
-            val qqList = qqDeferred.await()
-            val biliList = bilibiliDeferred.await()
-            val ytList = youtubeDeferred.await()
-
-            allResults.addAll(neteaseList)
-            allResults.addAll(qqList)
-            allResults.addAll(biliList)
-            allResults.addAll(ytList)
         }
 
-        val beforeCount = allResults.size
-        val deduplicated = deduplicatePreservingVersions(allResults)
+        val finalSnapshot = synchronized(allResults) { allResults.toList() }
+        val sortedSongs = processAndSortSongs(finalSnapshot, cleanKeyword)
 
-        // 1. 彻底过滤掉不能完整播放的歌曲（如 5s/15s/30s 试听片段、铃声、伴奏片段等）
+        if (DEBUG_LOG) {
+            Log.d(TAG, "[Merge] beforeDeduplicate=${finalSnapshot.size}, afterFilterAndSort=${sortedSongs.size}")
+            sortedSongs.take(5).forEachIndexed { index, song ->
+                Log.d(TAG, "[Result #$index] title=${song.title}, artist=${song.artist}, album=${song.album}, duration=${song.durationMs}ms, sourcePath=${song.sourcePath}")
+            }
+        }
+
+        sortedSongs
+    }
+
+    private fun processAndSortSongs(songs: List<Song>, cleanKeyword: String): List<Song> {
+        val deduplicated = deduplicatePreservingVersions(songs)
         val fullSongs = deduplicated.filterNot { isTrialOrSnippet(it) }
-
-        // 2. 按照完整可播性与相关度智能排序，可直接完整播放的歌曲优先展示在前
         val cleanKw = cleanKeyword.lowercase()
-        val sortedSongs = fullSongs.sortedWith(
+        return fullSongs.sortedWith(
             compareByDescending<Song> { song ->
                 calculatePlayabilityPriority(song, cleanKw)
             }.thenByDescending { song ->
@@ -158,17 +198,6 @@ class OnlineMusicService @Inject constructor(
                 if (song.durationMs >= 90_000L) 10 else 0
             }
         )
-
-        val afterCount = sortedSongs.size
-
-        if (DEBUG_LOG) {
-            Log.d(TAG, "[Merge] beforeDeduplicate=$beforeCount, afterFilterAndSort=$afterCount")
-            sortedSongs.take(5).forEachIndexed { index, song ->
-                Log.d(TAG, "[Result #$index] title=${song.title}, artist=${song.artist}, album=${song.album}, duration=${song.durationMs}ms, sourcePath=${song.sourcePath}")
-            }
-        }
-
-        sortedSongs
     }
 
     private fun searchNetEase(keyword: String): List<Song> = runCatching {

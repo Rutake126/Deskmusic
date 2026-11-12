@@ -39,6 +39,8 @@ fun DeckmusicNavHost(
     onImageSeedColorChange: (Int) -> Unit,
     onLockScreenEnabledChange: (Boolean) -> Unit,
     onNotificationStyleChange: (NotificationBarStyle) -> Unit,
+    onAppleMusicStyleCoverChange: (Boolean) -> Unit = {},
+    onBlurredPlayerBackgroundChange: (Boolean) -> Unit = {},
     modifier: Modifier = Modifier,
     onSettingsSubPageChange: (Boolean) -> Unit = {},
 ) {
@@ -68,6 +70,8 @@ fun DeckmusicNavHost(
                 onImageSeedColorChange = onImageSeedColorChange,
                 onLockScreenEnabledChange = onLockScreenEnabledChange,
                 onNotificationStyleChange = onNotificationStyleChange,
+                onAppleMusicStyleCoverChange = onAppleMusicStyleCoverChange,
+                onBlurredPlayerBackgroundChange = onBlurredPlayerBackgroundChange,
                 onNavigateBack = {
                     if (!navController.popBackStack()) {
                         navController.navigate(NavRoutes.LIBRARY) {

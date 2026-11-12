@@ -22,6 +22,7 @@ class PlaybackStateMachineTest {
     fun `test legal transitions from Resolving`() {
         assertTrue(PlaybackTransitionValidator.isValid(PlaybackStatus.Resolving, PlaybackStatus.Preparing))
         assertTrue(PlaybackTransitionValidator.isValid(PlaybackStatus.Resolving, PlaybackStatus.Recovering))
+        assertTrue(PlaybackTransitionValidator.isValid(PlaybackStatus.Resolving, PlaybackStatus.Switching))
         assertTrue(PlaybackTransitionValidator.isValid(PlaybackStatus.Resolving, PlaybackStatus.Stopped))
         assertTrue(PlaybackTransitionValidator.isValid(PlaybackStatus.Resolving, PlaybackStatus.Idle))
 
@@ -34,6 +35,8 @@ class PlaybackStateMachineTest {
         assertTrue(PlaybackTransitionValidator.isValid(PlaybackStatus.Preparing, PlaybackStatus.Playing))
         assertTrue(PlaybackTransitionValidator.isValid(PlaybackStatus.Preparing, PlaybackStatus.Paused))
         assertTrue(PlaybackTransitionValidator.isValid(PlaybackStatus.Preparing, PlaybackStatus.Recovering))
+        assertTrue(PlaybackTransitionValidator.isValid(PlaybackStatus.Preparing, PlaybackStatus.Resolving))
+        assertTrue(PlaybackTransitionValidator.isValid(PlaybackStatus.Preparing, PlaybackStatus.Switching))
     }
 
     @Test

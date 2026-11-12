@@ -78,11 +78,11 @@ object PlaybackTransitionValidator {
 
         return when (from) {
             PlaybackStatus.Idle -> to == PlaybackStatus.Resolving
-            PlaybackStatus.Resolving -> to == PlaybackStatus.Preparing || to == PlaybackStatus.Recovering || to == PlaybackStatus.Error
-            PlaybackStatus.Preparing -> to == PlaybackStatus.Playing || to == PlaybackStatus.Paused || to == PlaybackStatus.Buffering || to == PlaybackStatus.Recovering
+            PlaybackStatus.Resolving -> to == PlaybackStatus.Preparing || to == PlaybackStatus.Recovering || to == PlaybackStatus.Error || to == PlaybackStatus.Switching
+            PlaybackStatus.Preparing -> to == PlaybackStatus.Playing || to == PlaybackStatus.Paused || to == PlaybackStatus.Buffering || to == PlaybackStatus.Recovering || to == PlaybackStatus.Resolving || to == PlaybackStatus.Switching
             PlaybackStatus.Playing -> to == PlaybackStatus.Paused || to == PlaybackStatus.Buffering || to == PlaybackStatus.Switching || to == PlaybackStatus.Recovering
             PlaybackStatus.Paused -> to == PlaybackStatus.Playing || to == PlaybackStatus.Switching || to == PlaybackStatus.Resolving
-            PlaybackStatus.Buffering -> to == PlaybackStatus.Playing || to == PlaybackStatus.Recovering || to == PlaybackStatus.Paused || to == PlaybackStatus.Switching
+            PlaybackStatus.Buffering -> to == PlaybackStatus.Playing || to == PlaybackStatus.Recovering || to == PlaybackStatus.Paused || to == PlaybackStatus.Switching || to == PlaybackStatus.Resolving
             PlaybackStatus.Switching -> to == PlaybackStatus.Resolving
             PlaybackStatus.Recovering -> to == PlaybackStatus.Resolving || to == PlaybackStatus.Switching || to == PlaybackStatus.Error
             PlaybackStatus.Error -> to == PlaybackStatus.Resolving

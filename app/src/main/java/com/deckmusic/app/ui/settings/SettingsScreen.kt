@@ -145,6 +145,8 @@ fun SettingsScreen(
     onImageSeedColorChange: (Int) -> Unit,
     onLockScreenEnabledChange: (Boolean) -> Unit,
     onNotificationStyleChange: (NotificationBarStyle) -> Unit,
+    onAppleMusicStyleCoverChange: (Boolean) -> Unit = {},
+    onBlurredPlayerBackgroundChange: (Boolean) -> Unit = {},
     onNavigateBack: () -> Unit,
     modifier: Modifier = Modifier,
     onSubPageChange: (Boolean) -> Unit = {},
@@ -270,6 +272,8 @@ fun SettingsScreen(
                             onAccentColorChange = onAccentColorChange,
                             onMonetColorSourceChange = onMonetColorSourceChange,
                             onImageSeedColorChange = onImageSeedColorChange,
+                            onAppleMusicStyleCoverChange = onAppleMusicStyleCoverChange,
+                            onBlurredPlayerBackgroundChange = onBlurredPlayerBackgroundChange,
                         )
                         SettingsPage.Notification -> NotificationManagementSettingsPage(
                             themeSettings = themeSettings,
@@ -1389,6 +1393,8 @@ private fun ThemeSettingsPage(
     onAccentColorChange: (AccentColorPreset) -> Unit = {},
     onMonetColorSourceChange: (MonetColorSource) -> Unit,
     onImageSeedColorChange: (Int) -> Unit = {},
+    onAppleMusicStyleCoverChange: (Boolean) -> Unit = {},
+    onBlurredPlayerBackgroundChange: (Boolean) -> Unit = {},
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         SettingsGroupTitle("主题模式", modifier = Modifier.padding(top = 0.dp))
@@ -1423,6 +1429,22 @@ private fun ThemeSettingsPage(
             onCheckedChange = { isChecked ->
                 onMonetColorSourceChange(if (isChecked) MonetColorSource.WALLPAPER else MonetColorSource.OFF)
             },
+        )
+
+        SettingsSwitchCard(
+            title = "方形封面",
+            subtitle = "使用圆角方形专辑封面，应用于播放器和迷你播放栏",
+            checked = themeSettings.appleMusicStyleCoverEnabled,
+            onCheckedChange = onAppleMusicStyleCoverChange,
+        )
+
+        SettingsGroupTitle("背景风格")
+
+        SettingsSwitchCard(
+            title = "模糊背景",
+            subtitle = "将专辑封面进行220%模糊化，铺满播放界面背景",
+            checked = themeSettings.blurredPlayerBackgroundEnabled,
+            onCheckedChange = onBlurredPlayerBackgroundChange,
         )
     }
 }

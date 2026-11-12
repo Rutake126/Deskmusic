@@ -83,6 +83,8 @@ fun DeckmusicRoot(
     onImageSeedColorChange: (Int) -> Unit,
     onLockScreenEnabledChange: (Boolean) -> Unit,
     onNotificationStyleChange: (NotificationBarStyle) -> Unit,
+    onAppleMusicStyleCoverChange: (Boolean) -> Unit = {},
+    onBlurredPlayerBackgroundChange: (Boolean) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     // Activity scope —— BottomNavigationBar / MiniPlayer / PlayerScreen 共享同一实例。
@@ -170,6 +172,8 @@ fun DeckmusicRoot(
                             onImageSeedColorChange = onImageSeedColorChange,
                             onLockScreenEnabledChange = onLockScreenEnabledChange,
                             onNotificationStyleChange = onNotificationStyleChange,
+                            onAppleMusicStyleCoverChange = onAppleMusicStyleCoverChange,
+                            onBlurredPlayerBackgroundChange = onBlurredPlayerBackgroundChange,
                             onSettingsSubPageChange = { isSettingsSubPage = it },
                             modifier = Modifier
                                 .fillMaxSize()
@@ -183,6 +187,7 @@ fun DeckmusicRoot(
                             MiniPlayer(
                                 state = playerState,
                                 backdrop = glassBackdrop,
+                                appleMusicStyleCoverEnabled = themeSettings.appleMusicStyleCoverEnabled,
                                 onExpand = playerViewModel::expandFullPlayer,
                                 onOpenQueue = playerViewModel::expandQueue,
                                 onSeek = playerViewModel::seekTo,
@@ -202,6 +207,8 @@ fun DeckmusicRoot(
                 modifier = Modifier.fillMaxSize(),
                 viewModel = playerViewModel,
                 librarySongs = visibleSongs,
+                appleMusicStyleCoverEnabled = themeSettings.appleMusicStyleCoverEnabled,
+                blurredPlayerBackgroundEnabled = themeSettings.blurredPlayerBackgroundEnabled,
             )
     }
 }

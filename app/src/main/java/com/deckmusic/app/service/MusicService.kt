@@ -175,12 +175,12 @@ class MusicService : MediaSessionService() {
                         Player.COMMAND_SEEK_TO_PREVIOUS,
                         Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM -> {
                             coordinator.handleIntent(com.deckmusic.app.playback.model.PlaybackIntent.Previous)
-                            return androidx.media3.session.SessionResult.RESULT_SUCCESS
+                            return androidx.media3.session.SessionResult.RESULT_INFO_SKIPPED
                         }
                         Player.COMMAND_SEEK_TO_NEXT,
                         Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM -> {
                             coordinator.handleIntent(com.deckmusic.app.playback.model.PlaybackIntent.Next)
-                            return androidx.media3.session.SessionResult.RESULT_SUCCESS
+                            return androidx.media3.session.SessionResult.RESULT_INFO_SKIPPED
                         }
                     }
                     return super.onPlayerCommandRequest(session, controller, playerCommand)
